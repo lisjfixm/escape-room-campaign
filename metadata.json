@@ -1,0 +1,6 @@
+{
+  "name": "密室逃脫・第一關：廢棄監獄",
+  "description": "第一人稱 3D 廢舊監獄密室逃脫遊戲，橫跨單人牢房、昏暗長廊、警衛值班室、放風場與大門警衛亭五座獨立連接場景。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

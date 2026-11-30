@@ -1,0 +1,546 @@
+import {
+  ALL_CAMPAIGN_CLUES,
+  CAMPAIGN_ITEMS_META,
+  CAMPAIGN_LEVELS,
+  CAMPAIGN_ROOMS,
+  COLLECTIBLE_ORDER,
+  COLLECTIBLES_META,
+  getLevelMeta,
+} from './campaignData';
+import { CLUE_META } from './catalog';
+import {
+  CollectibleId,
+  GameState,
+  InteractionFeedback,
+  LevelId,
+  RoomId,
+} from './types';
+
+function withMsg(state: GameState, msg: string, patch?: Partial<GameState>): GameState {
+  return {
+    ...state,
+    ...patch,
+    lastMessage: msg,
+    messageSeq: state.messageSeq + 1,
+  };
+}
+
+function addUnique<T>(list: T[], val: T): T[] {
+  return list.includes(val) ? list : [...list, val];
+}
+
+export function enterCampaignRoom(
+  state: GameState,
+  targetRoom: RoomId,
+  entryPortalId: string | null,
+  msg?: string,
+): GameState {
+  const room = CAMPAIGN_ROOMS[targetRoom];
+  const visitedRooms = addUnique(state.visitedRooms, targetRoom);
+  return {
+    ...state,
+    currentRoom: targetRoom,
+    entryPortalId,
+    visitedRooms,
+    isHidingInCloset: false,
+    activeModal: null,
+    lastMessage: msg ?? `進入「${room.name}」——${room.role}。`,
+    messageSeq: state.messageSeq + 1,
+  };
+}
+
+export function triggerCampaignEnding(
+  state: GameState,
+  endingType: 'chapter_clear' | 'normal' | 'true',
+  clearedLevel: LevelId,
+  nextLevelStartRoom?: RoomId,
+): GameState {
+  const totalClues =
+    Object.keys(CLUE_META).length + Object.keys(ALL_CAMPAIGN_CLUES).length;
+  const cluesFound = state.discoveredClues.length + state.campaignClues.length;
+  const clearedLevels = addUnique(state.clearedLevels, clearedLevel);
+
+  const endingMsg =
+    endingType === 'true'
+      ? '六枚隱藏收集品齊聚檔案室！1984 封鎖事件完整真相曝光——達成【真結局】！'
+      : endingType === 'normal'
+        ? '你成功穿越港區大閘門逃出生天——達成【普通結局】！（集齊 6 枚收集品可解鎖隱藏檔案室真結局）'
+        : `完成「${getLevelMeta(clearedLevel).name}」！可繼續推進下一章節。`;
+
+  return {
+    ...state,
+    phase: 'gameover',
+    activeModal: null,
+    clearedLevels,
+    endingType,
+    victorySnapshot: {
+      clearSeconds: Math.round(state.elapsedSeconds),
+      cluesFound,
+      totalClues,
+      itemsCollected: state.inventory.length + state.campaignItems.length,
+      alertsTriggered: state.alertsTriggered,
+      endingType,
+      clearedLevel,
+      nextLevelStartRoom,
+      collectiblesFound: state.collectibles.length,
+    },
+    lastMessage: endingMsg,
+    messageSeq: state.messageSeq + 1,
+  };
+}
+
+export function submitCampaignKeypad(
+  state: GameState,
+  roomId: RoomId,
+  code: string,
+): InteractionFeedback {
+  const room = CAMPAIGN_ROOMS[roomId];
+  const expected = room.mechanism?.code;
+  if (!expected) return { state };
+  if (code.trim() === expected) {
+    const nextCampaignObjects = {
+      ...state.campaignObjects,
+      [`${roomId}__mech`]: 'active',
+    };
+    return {
+      state: withMsg(state, room.mechanism!.activeLabel, {
+        campaignObjects: nextCampaignObjects,
+        activeModal: null,
+      }),
+      sound: 'unlock',
+    };
+  }
+  return {
+    state: withMsg(state, `密碼錯誤。提示：${room.mechanism?.codeHint || '請查閱房間內的線索筆記。'}`),
+    sound: 'locked',
+  };
+}
+
+/**
+ * Resolves all interactions inside procedural campaign rooms (room_06_storage, L2..L6, room_99_archive)
+ * as well as cross-chapter portal transitions.
+ */
+export function interactCampaignObject(
+  state: GameState,
+  objectId: string,
+): InteractionFeedback | null {
+  const co = state.campaignObjects;
+
+  // 1. L1 Corridor -> L1 Branch Storage direct doorway
+  if (objectId === 'door_to_storage') {
+    const next = enterCampaignRoom(
+      state,
+      'room_06_storage',
+      'portal__room_06_storage__room_02_corridor',
+      '推開走廊東側的隱藏備品門，進入監區儲藏室（分支房）。',
+    );
+    return {
+      state: next,
+      sound: 'metal_open',
+      transitionToRoom: {
+        roomId: 'room_06_storage',
+        entryPortalId: 'portal__room_06_storage__room_02_corridor',
+      },
+    };
+  }
+
+  // 2. Hidden Collectibles pickup (collectible_01..06)
+  if (objectId.startsWith('collectible_')) {
+    const cid = objectId as CollectibleId;
+    const meta = COLLECTIBLES_META[cid];
+    if (!meta) return null;
+    const room = CAMPAIGN_ROOMS[meta.roomId];
+    // Require room's hoist/mechanism opened if present before collecting
+    if (room?.mechanism && co[`${room.id}__mech`] !== 'active') {
+      return {
+        state: withMsg(state, `「${meta.name}」封存在機關內，請先啟動「${room.mechanism.label}」。`),
+        sound: 'locked',
+      };
+    }
+    if (state.collectibles.includes(cid)) {
+      return {
+        state: withMsg(state, `已收集「${meta.name}」（目前收集品 ${state.collectibles.length}/6）。`),
+      };
+    }
+    const nextCollectibles = addUnique(state.collectibles, cid);
+    const unlockedHint =
+      nextCollectibles.length === 6
+        ? ' 全部 6 枚收集品已集齊！隱藏檔案室已解鎖！'
+        : `（目前收集品 ${nextCollectibles.length}/6）`;
+    return {
+      state: withMsg(state, `獲得隱藏收集品「${meta.name}」！${unlockedHint}`, {
+        collectibles: nextCollectibles,
+      }),
+      sound: 'unlock',
+    };
+  }
+
+  // 3. Hidden Archive 6 Pedestal Slots (archive_slot_1..6)
+  if (objectId.startsWith('archive_slot_')) {
+    const idx = Number(objectId.replace('archive_slot_', '')) - 1;
+    const cid = COLLECTIBLE_ORDER[idx];
+    if (!cid) return null;
+    const meta = COLLECTIBLES_META[cid];
+    if (state.placedCollectibles.includes(cid)) {
+      return {
+        state: withMsg(state, `展台 #${idx + 1} 已安放「${meta.name}」，黃銅光柱正穩定共鳴。`),
+      };
+    }
+    if (!state.collectibles.includes(cid)) {
+      const originRoom = CAMPAIGN_ROOMS[meta.roomId];
+      return {
+        state: withMsg(
+          state,
+          `展台 #${idx + 1} 需要「${meta.name}」（藏於 ${getLevelMeta(meta.levelId).shortName}・${originRoom.name}）。`,
+        ),
+        sound: 'locked',
+      };
+    }
+    const nextPlaced = addUnique(state.placedCollectibles, cid);
+    const allPlaced = nextPlaced.length === 6;
+    return {
+      state: withMsg(
+        state,
+        allPlaced
+          ? `已將最後一枚「${meta.name}」安放歸位！六道金光匯聚中央台，現在可以啟動中央真相封存台！`
+          : `已將「${meta.name}」安放於展台 #${idx + 1}（已歸位 ${nextPlaced.length}/6）。`,
+        {
+          placedCollectibles: nextPlaced,
+        },
+      ),
+      sound: 'unlock',
+    };
+  }
+
+  // 4. Room Clues (<roomId>__clue__<clueId>)
+  if (objectId.includes('__clue__')) {
+    const [, clueId] = objectId.split('__clue__');
+    const clue = ALL_CAMPAIGN_CLUES[clueId];
+    if (!clue) return null;
+    const nextClues = addUnique(state.campaignClues, clueId);
+    return {
+      state: withMsg(state, `檢視並收錄線索：「${clue.title}」。`, {
+        campaignClues: nextClues,
+        activeModal: { type: 'campaign_clue', clueId },
+      }),
+      sound: 'paper',
+    };
+  }
+
+  // 5. Room Stash Container (<roomId>__stash)
+  if (objectId.endsWith('__stash')) {
+    const roomId = objectId.replace('__stash', '') as RoomId;
+    const room = CAMPAIGN_ROOMS[roomId];
+    if (!room?.stash) return null;
+
+    const stashKey = `${roomId}__stash`;
+    const isOpened = co[stashKey] === 'open';
+
+    // If room requires keypad/mechanism before opening stash inside evidence/office/booth
+    if (
+      !isOpened &&
+      (roomId === 'room_32_evidence' || roomId === 'room_55_office' || roomId === 'room_56_booth') &&
+      co[`${roomId}__mech`] !== 'active'
+    ) {
+      return {
+        state: withMsg(state, `「${room.stash.label}」被鎖在內部，請先解開本房的「${room.mechanism?.label}」。`),
+        sound: 'locked',
+      };
+    }
+
+    if (!isOpened && room.stash.requiresItem && !state.campaignItems.includes(room.stash.requiresItem)) {
+      const req = CAMPAIGN_ITEMS_META[room.stash.requiresItem];
+      return {
+        state: withMsg(state, `「${room.stash.label}」緊鎖，需要「${req?.name || room.stash.requiresItem}」。`),
+        sound: 'locked',
+      };
+    }
+
+    if (!isOpened) {
+      const nextCo = { ...co, [stashKey]: 'open' };
+      const itemId = room.stash.givesItem;
+      if (itemId && !state.campaignItems.includes(itemId)) {
+        const item = CAMPAIGN_ITEMS_META[itemId];
+        return {
+          state: withMsg(state, `打開「${room.stash.label}」，取得關鍵道具「${item.name}」！`, {
+            campaignObjects: nextCo,
+            campaignItems: addUnique(state.campaignItems, itemId),
+            selectedCampaignItem: itemId,
+          }),
+          sound: 'pickup',
+        };
+      }
+      return {
+        state: withMsg(state, `已開啟「${room.stash.label}」。`, { campaignObjects: nextCo }),
+        sound: 'wood_open',
+      };
+    }
+
+    const itemId = room.stash.givesItem;
+    if (itemId && !state.campaignItems.includes(itemId)) {
+      const item = CAMPAIGN_ITEMS_META[itemId];
+      return {
+        state: withMsg(state, `拾取了「${item.name}」。`, {
+          campaignItems: addUnique(state.campaignItems, itemId),
+          selectedCampaignItem: itemId,
+        }),
+        sound: 'pickup',
+      };
+    }
+    return { state: withMsg(state, `「${room.stash.label}」已經搜查完畢。`) };
+  }
+
+  // 6. Room Mechanism (<roomId>__mech)
+  if (objectId.endsWith('__mech')) {
+    const roomId = objectId.replace('__mech', '') as RoomId;
+    const room = CAMPAIGN_ROOMS[roomId];
+    if (!room?.mechanism) return null;
+    const mech = room.mechanism;
+    const mechKey = `${roomId}__mech`;
+
+    // Special: Hidden Archive Master Console -> True Ending!
+    if (mech.kind === 'archive_console') {
+      if (state.placedCollectibles.length < 6) {
+        return {
+          state: withMsg(
+            state,
+            `中央真相台尚未完成共鳴：請先將全部 6 枚收集品安放至展台（目前 ${state.placedCollectibles.length}/6）。`,
+          ),
+          sound: 'locked',
+        };
+      }
+      return {
+        state: triggerCampaignEnding(state, 'true', 'HIDDEN'),
+        sound: 'victory',
+      };
+    }
+
+    if (co[mechKey] === 'active') {
+      return { state: withMsg(state, mech.activeLabel) };
+    }
+
+    if (mech.requiresItem && !state.campaignItems.includes(mech.requiresItem)) {
+      const req = CAMPAIGN_ITEMS_META[mech.requiresItem];
+      return {
+        state: withMsg(state, `無法操作「${mech.label}」——需要先找到「${req?.name || mech.requiresItem}」。`),
+        sound: 'locked',
+      };
+    }
+
+    if (mech.kind === 'keypad' && mech.code) {
+      return {
+        state: withMsg(state, `請輸入四位數密碼以解鎖「${mech.label}」。`, {
+          activeModal: {
+            type: 'campaign_keypad',
+            roomId,
+            title: mech.label,
+            hint: mech.codeHint || '請查閱本關筆記線索。',
+            expectedCode: mech.code,
+          },
+        }),
+        sound: 'switch',
+      };
+    }
+
+    const nextCo = { ...co, [mechKey]: 'active' };
+    return {
+      state: withMsg(state, mech.activeLabel, { campaignObjects: nextCo }),
+      sound: mech.kind === 'breaker' ? 'switch' : mech.kind === 'pry_breach' ? 'cut' : 'unlock',
+    };
+  }
+
+  // 7. L6 Final Main Gate Exit -> Normal Ending!
+  if (objectId === 'room_57_gate__final_exit') {
+    if (co['room_57_gate__mech'] !== 'active') {
+      return {
+        state: withMsg(state, '港區最終大閘門尚未開啟，請先使用「港區主閘鑰匙 B」啟動放行開關。'),
+        sound: 'locked',
+      };
+    }
+    return {
+      state: triggerCampaignEnding(state, 'normal', 'L6'),
+      sound: 'victory',
+    };
+  }
+
+  // 8. Bidirectional Portals (portal__<fromRoom>__<toRoom>)
+  if (objectId.startsWith('portal__')) {
+    const parts = objectId.split('__');
+    if (parts.length !== 3) return null;
+    const fromRoom = parts[1] as RoomId;
+    const toRoom = parts[2] as RoomId;
+    const room = CAMPAIGN_ROOMS[fromRoom];
+    if (!room) return null;
+    const conn = room.connections.find((c) => c.targetRoom === toRoom);
+    if (!conn) return null;
+
+    // Hidden Archive entry requires all 6 collectibles!
+    if (toRoom === 'room_99_archive' && state.collectibles.length < 6) {
+      return {
+        state: withMsg(
+          state,
+          `隱藏檔案室石門紋絲不動——需要集齊全部 6 枚隱藏收集品方可開啟（目前 ${state.collectibles.length}/6）。`,
+        ),
+        sound: 'locked',
+      };
+    }
+
+    if (conn.requiresMech && co[`${fromRoom}__mech`] !== 'active') {
+      return {
+        state: withMsg(state, `通道受阻，請先完成本區的「${room.mechanism?.label || '核心機關'}」。`),
+        sound: 'locked',
+      };
+    }
+
+    if (conn.requiresItem && !state.campaignItems.includes(conn.requiresItem)) {
+      const req = CAMPAIGN_ITEMS_META[conn.requiresItem];
+      return {
+        state: withMsg(state, `門鎖緊閉，需要「${req?.name || conn.requiresItem}」才能通行。`),
+        sound: 'locked',
+      };
+    }
+
+    // Returning from room_06_storage back into bespoke room_02_corridor
+    if (fromRoom === 'room_06_storage' && toRoom === 'room_02_corridor') {
+      const next = enterCampaignRoom(state, 'room_02_corridor', 'door_storage_return', '離開儲藏室，返回監獄走廊。');
+      return {
+        state: next,
+        sound: 'step',
+        transitionToRoom: { roomId: 'room_02_corridor', entryPortalId: 'door_storage_return' },
+      };
+    }
+
+    // Returning from room_10_well back into bespoke room_05_gate
+    if (fromRoom === 'room_10_well' && toRoom === 'room_05_gate') {
+      const next = enterCampaignRoom(state, 'room_05_gate', 'door_gate_entry', '爬回第一關大門警衛亭。');
+      return {
+        state: next,
+        sound: 'step',
+        transitionToRoom: { roomId: 'room_05_gate', entryPortalId: 'door_gate_entry' },
+      };
+    }
+
+    // Crossing between chapters records chapter clear cleanly!
+    let clearedLevels = state.clearedLevels;
+    if (conn.isLevelExit) {
+      clearedLevels = addUnique(clearedLevels, room.levelId);
+    }
+
+    const entryPortalId = `portal__${toRoom}__${fromRoom}`;
+    const destRoom = CAMPAIGN_ROOMS[toRoom];
+    const destLvl = getLevelMeta(destRoom.levelId);
+    const next = enterCampaignRoom(
+      { ...state, clearedLevels },
+      toRoom,
+      entryPortalId,
+      conn.isLevelExit
+        ? `已進入【${destLvl.name}】——${destRoom.name}。`
+        : `進入「${destRoom.name}」。`,
+    );
+    return {
+      state: next,
+      sound: 'step',
+      transitionToRoom: { roomId: toRoom, entryPortalId },
+    };
+  }
+
+  return null;
+}
+
+export function getCampaignObjective(state: GameState): string {
+  const room = CAMPAIGN_ROOMS[state.currentRoom];
+  if (!room) return '探索周圍線索並尋找出口';
+  const co = state.campaignObjects;
+
+  if (room.id === 'room_99_archive') {
+    if (state.placedCollectibles.length < 6) {
+      return `將隱藏收集品安放至六座黃銅展台（已歸位 ${state.placedCollectibles.length}/6）`;
+    }
+    return '六枚收集品已全數歸位——啟動中央真相封存台觸發真結局！';
+  }
+
+  if (room.id === 'room_57_gate') {
+    if (co['room_57_gate__mech'] !== 'active') {
+      return '使用港區主閘鑰匙 B 啟動最終大閘門放行開關';
+    }
+    return state.collectibles.length === 6
+      ? '大閘門已開啟（普通結局）或由東側進入隱藏檔案室（真結局）'
+      : '大閘門已滑開——穿過北側大閘門迎向自由！';
+  }
+
+  if (room.stash && co[`${room.id}__stash`] !== 'open') {
+    return `搜查「${room.stash.label}」並檢視現場線索`;
+  }
+  if (room.mechanism && co[`${room.id}__mech`] !== 'active') {
+    return `操作本區機關：${room.mechanism.label}`;
+  }
+  if (room.collectibleId && !state.collectibles.includes(room.collectibleId)) {
+    return `拾取本區隱藏收集品「${COLLECTIBLES_META[room.collectibleId].name}」`;
+  }
+
+  const forwardConn = room.connections.find((c) => c.side === 'north' || c.isLevelExit) || room.connections[0];
+  return forwardConn ? `${forwardConn.label}` : `繼續探索 ${room.name}`;
+}
+
+const SAVE_STORAGE_KEY = 'prison_escape_campaign_v5_save';
+
+export function saveCampaignProgress(state: GameState): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    const payload = {
+      currentRoom: state.currentRoom,
+      visitedRooms: state.visitedRooms,
+      objects: state.objects,
+      inventory: state.inventory,
+      discoveredClues: state.discoveredClues,
+      campaignObjects: state.campaignObjects,
+      campaignItems: state.campaignItems,
+      campaignClues: state.campaignClues,
+      collectibles: state.collectibles,
+      placedCollectibles: state.placedCollectibles,
+      clearedLevels: state.clearedLevels,
+      elapsedSeconds: state.elapsedSeconds,
+    };
+    window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota errors in sandboxed iframes
+  }
+}
+
+export function loadSavedCampaignPatch(): Partial<GameState> | null {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  try {
+    const raw = window.localStorage.getItem(SAVE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || !CAMPAIGN_ROOMS[parsed.currentRoom as RoomId]) {
+      return null;
+    }
+    return parsed as Partial<GameState>;
+  } catch {
+    return null;
+  }
+}
+
+export function clearSavedCampaignProgress(): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.removeItem(SAVE_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function getAllCampaignLevelSummary(state: GameState) {
+  return CAMPAIGN_LEVELS.map((lvl) => {
+    const visitedCount = lvl.roomIds.filter((r) => state.visitedRooms.includes(r)).length;
+    const hasCollectible = lvl.collectibleId ? state.collectibles.includes(lvl.collectibleId) : null;
+    return {
+      ...lvl,
+      visitedCount,
+      totalRooms: lvl.roomIds.length,
+      cleared: state.clearedLevels.includes(lvl.id),
+      hasCollectible,
+    };
+  });
+}
