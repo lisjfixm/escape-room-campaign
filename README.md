@@ -15,6 +15,10 @@ npm run dev
 - 測試：`npx tsx --test src/game/*.test.ts`
 - 生產建置：`npm run build`（產出 `dist/`）
 
+## 線上把玩
+
+https://lisjfixm.github.io/escape-room-campaign/
+
 ## 部署 GitHub Pages
 
 原始碼於 `main` 分支；建置產出發布至 `gh-pages` 分支根目錄（legacy Pages）。
