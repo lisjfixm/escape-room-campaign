@@ -9,6 +9,12 @@ import {
 } from './campaignData';
 import { CLUE_META } from './catalog';
 import {
+  ALL_V7_AMBIENT_ITEMS,
+  ALL_V7_CLUES,
+  V7_HIDDEN_NICHES_BY_ROOM,
+  getMissingItemHintForRoom,
+} from './v7Reinforcement';
+import {
   CollectibleId,
   GameState,
   InteractionFeedback,
@@ -56,7 +62,7 @@ export function triggerCampaignEnding(
   nextLevelStartRoom?: RoomId,
 ): GameState {
   const totalClues =
-    Object.keys(CLUE_META).length + Object.keys(ALL_CAMPAIGN_CLUES).length;
+    Object.keys(CLUE_META).length + Object.keys(ALL_V7_CLUES).length;
   const cluesFound = state.discoveredClues.length + state.campaignClues.length;
   const clearedLevels = addUnique(state.clearedLevels, clearedLevel);
 
@@ -107,12 +113,12 @@ export function submitCampaignKeypad(
         campaignObjects: nextCampaignObjects,
         activeModal: null,
       }),
-      sound: 'unlock',
+      sound: 'keypad_ok',
     };
   }
   return {
     state: withMsg(state, `密碼錯誤。提示：${room.mechanism?.codeHint || '請查閱房間內的線索筆記。'}`),
-    sound: 'locked',
+    sound: 'keypad_err',
   };
 }
 
@@ -212,14 +218,97 @@ export function interactCampaignObject(
     };
   }
 
-  // 4. Room Clues (<roomId>__clue__<clueId>)
+  // 3b. v7 Hidden Niches (hidden_<roomId>_<idx>) — independent geometric compartments
+  if (objectId.startsWith('hidden_')) {
+    const roomNiches = V7_HIDDEN_NICHES_BY_ROOM[state.currentRoom] || [];
+    const niche = roomNiches.find((n) => n.id === objectId);
+    if (!niche) return null;
+    const openedNiches = state.openedNiches || [];
+    const alreadyOpen = openedNiches.includes(niche.id);
+    const nextOpened = addUnique(openedNiches, niche.id);
+    const nextCo = { ...co, [niche.id]: 'open' };
+
+    if (niche.clueId && ALL_V7_CLUES[niche.clueId]) {
+      const clue = ALL_V7_CLUES[niche.clueId];
+      const nextClues = addUnique(state.campaignClues, clue.id);
+      return {
+        state: withMsg(
+          state,
+          alreadyOpen
+            ? `檢視暗格「${niche.label}」內的線索：「${clue.title}」。`
+            : `撬開暗格「${niche.label}」，在內層發現隱藏線索「${clue.title}」！`,
+          {
+            openedNiches: nextOpened,
+            campaignObjects: nextCo,
+            campaignClues: nextClues,
+            activeModal: { type: 'campaign_clue', clueId: clue.id },
+          },
+        ),
+        sound: alreadyOpen ? 'paper_note' : 'niche_open',
+      };
+    }
+
+    if (niche.ambientItemId && ALL_V7_AMBIENT_ITEMS[niche.ambientItemId]) {
+      const amb = ALL_V7_AMBIENT_ITEMS[niche.ambientItemId];
+      const owned = state.ambientItems || [];
+      if (!owned.includes(amb.id)) {
+        return {
+          state: withMsg(
+            state,
+            `打開暗格「${niche.label}」，拾取了「${amb.shortName}」——${amb.description}`,
+            {
+              openedNiches: nextOpened,
+              campaignObjects: nextCo,
+              ambientItems: addUnique(owned, amb.id),
+            },
+          ),
+          sound: 'niche_open',
+        };
+      }
+    }
+
+    return {
+      state: withMsg(
+        state,
+        alreadyOpen
+          ? `暗格「${niche.label}」已開啟，內部已被搜查完畢。`
+          : `開啟了「${niche.label}」，內壁佈滿陳年積灰與刮痕。`,
+        {
+          openedNiches: nextOpened,
+          campaignObjects: nextCo,
+        },
+      ),
+      sound: 'niche_open',
+    };
+  }
+
+  // 3c. v7 Ambient / Decorative Pickups (ambient_<roomId>_<idx>)
+  if (objectId.startsWith('ambient_')) {
+    const amb = ALL_V7_AMBIENT_ITEMS[objectId];
+    if (!amb) return null;
+    const owned = state.ambientItems || [];
+    if (owned.includes(amb.id)) {
+      return {
+        state: withMsg(state, `此處原本放置著「${amb.shortName}」，僅留下一圈灰塵輪廓。`),
+      };
+    }
+    return {
+      state: withMsg(state, `拾取陳設小物「${amb.shortName}」——${amb.description}`, {
+        ambientItems: addUnique(owned, amb.id),
+        campaignObjects: { ...co, [amb.id]: 'taken' },
+      }),
+      sound: amb.shape === 'nail' || amb.shape === 'tin' || amb.shape === 'seal' ? 'pickup_metal' : 'pickup_small',
+    };
+  }
+
+  // 4. Room Clues (<roomId>__clue__<clueId>) — supports both original & v7 extra clues
   if (objectId.includes('__clue__')) {
     const [, clueId] = objectId.split('__clue__');
-    const clue = ALL_CAMPAIGN_CLUES[clueId];
+    const clue = ALL_V7_CLUES[clueId] || ALL_CAMPAIGN_CLUES[clueId];
     if (!clue) return null;
     const nextClues = addUnique(state.campaignClues, clueId);
     return {
-      state: withMsg(state, `檢視並收錄線索：「${clue.title}」。`, {
+      state: withMsg(state, `檢視並收錄線索：「${clue.title}」（${clue.layer}）。`, {
         campaignClues: nextClues,
         activeModal: { type: 'campaign_clue', clueId },
       }),
@@ -250,8 +339,12 @@ export function interactCampaignObject(
 
     if (!isOpened && room.stash.requiresItem && !state.campaignItems.includes(room.stash.requiresItem)) {
       const req = CAMPAIGN_ITEMS_META[room.stash.requiresItem];
+      const chainHint = getMissingItemHintForRoom(roomId, room.stash.requiresItem);
       return {
-        state: withMsg(state, `「${room.stash.label}」緊鎖，需要「${req?.name || room.stash.requiresItem}」。`),
+        state: withMsg(
+          state,
+          chainHint || `「${room.stash.label}」緊鎖，需要「${req?.name || room.stash.requiresItem}」。`,
+        ),
         sound: 'locked',
       };
     }
@@ -321,8 +414,12 @@ export function interactCampaignObject(
 
     if (mech.requiresItem && !state.campaignItems.includes(mech.requiresItem)) {
       const req = CAMPAIGN_ITEMS_META[mech.requiresItem];
+      const chainHint = getMissingItemHintForRoom(roomId, mech.requiresItem);
       return {
-        state: withMsg(state, `無法操作「${mech.label}」——需要先找到「${req?.name || mech.requiresItem}」。`),
+        state: withMsg(
+          state,
+          chainHint || `無法操作「${mech.label}」——需要先找到「${req?.name || mech.requiresItem}」。`,
+        ),
         sound: 'locked',
       };
     }
@@ -338,14 +435,24 @@ export function interactCampaignObject(
             expectedCode: mech.code,
           },
         }),
-        sound: 'switch',
+        sound: 'keypad_press',
       };
     }
 
     const nextCo = { ...co, [mechKey]: 'active' };
+    const mechSound =
+      mech.kind === 'breaker'
+        ? 'electric_breaker'
+        : mech.kind === 'pry_breach'
+          ? 'pry_brick'
+          : mech.kind === 'valve'
+            ? 'water_valve'
+            : mech.kind === 'hoist'
+              ? 'hoist_chain'
+              : 'lever_pull';
     return {
       state: withMsg(state, mech.activeLabel, { campaignObjects: nextCo }),
-      sound: mech.kind === 'breaker' ? 'switch' : mech.kind === 'pry_breach' ? 'cut' : 'unlock',
+      sound: mechSound,
     };
   }
 

@@ -246,6 +246,53 @@ export function MapIcon({ className = 'w-4 h-4' }: { className?: string }) {
   );
 }
 
+export function MusicIcon({ muted }: { muted: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.85" aria-hidden="true">
+      <path d="M9 17.5 V6.5 L19 4.5 V15.5" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="6.8" cy="17.5" r="2.2" />
+      <circle cx="16.8" cy="15.5" r="2.2" />
+      {muted && <line x1="3.5" y1="4" x2="20.5" y2="20" strokeLinecap="round" />}
+    </svg>
+  );
+}
+
+export function HintIcon({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.85" aria-hidden="true">
+      <path d="M9 18 H15 M10 21 H14" strokeLinecap="round" />
+      <path d="M12 3 C8.7 3 6.5 5.4 6.5 8.5 C6.5 10.6 7.7 12.2 8.8 13.4 C9.3 14 9.5 14.7 9.5 15.5 H14.5 C14.5 14.7 14.7 14 15.2 13.4 C16.3 12.2 17.5 10.6 17.5 8.5 C17.5 5.4 15.3 3 12 3 Z" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function ZoomInIcon({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="M20 20 L15.8 15.8 M11 8.2 V13.8 M8.2 11 H13.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export function ZoomOutIcon({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="M20 20 L15.8 15.8 M8.2 11 H13.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export function RetryIcon({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+      <path d="M4 12 A8 8 0 1 1 6.5 17.8" strokeLinecap="round" />
+      <path d="M4 7.5 V12.5 H9" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 export function CampaignItemIconSvg({ itemId, className = 'w-5 h-5' }: { itemId: string; className?: string }) {
   const id = itemId.toLowerCase();
   if (id.includes('key')) {

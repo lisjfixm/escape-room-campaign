@@ -1,30 +1,20 @@
-# Escape Room Campaign — 廢棄監獄七章四十七房逃脫戰役
+# 廢棄監獄：七章四十七房逃脫戰役
 
-第一人稱 3D 寫實密室逃脫原型，React 19 + Vite 8 + Three.js 0.187 + TypeScript。
-橫跨監獄、下水道、廢棄小鎮、警署大樓、貨運列車、碼頭倉庫與隱藏檔案室共七章四十七座連接場景；含六枚隱藏證物收集與雙重結局。
+第一人稱 3D 寫實密室逃脫全戰役，橫跨監獄、下水道、廢棄小鎮、警署大樓、貨運列車、碼頭倉庫與隱藏檔案室，共七章四十七座獨立連接場景。
 
-## 本機執行
+- 技術棧：React 19 + Vite + TypeScript + Three.js
+- 純前端靜態產物，無後端 API 呼叫
 
-```bash
-npm install --legacy-peer-deps
-npm run dev
-```
+## 本地開發
 
-- 開發伺服器：`http://localhost:3000`
-- 型別檢查：`npm run lint`
-- 測試：`npx tsx --test src/game/*.test.ts`
-- 生產建置：`npm run build`（產出 `dist/`）
+必要條件：Node.js 18+
 
-## 線上把玩
+1. 安裝依賴：`npm install`
+2. 啟動開發伺服器：`npm run dev`
+3. 執行測試：`npm run test`
+4. 型別檢查：`npm run lint`
+5. 建置：`npm run build`（產出在 `dist/`）
 
-https://lisjfixm.github.io/escape-room-campaign/
+## 部署
 
-## 部署 GitHub Pages
-
-原始碼於 `main` 分支；建置產出發布至 `gh-pages` 分支根目錄（legacy Pages）。
-`vite.config.ts` 使用 `base: './'`，以相對路徑載入靜態資源。
-
-## 備註
-
-- 音訊為 WebAudio 即時合成，無外部音訊資源。
-- 存檔使用 localStorage，不依賴後端服務。
+建置產物為相對路徑（`base: './'`），可直接放在靜態主機子目錄。`dist/` 內容發布到 Pages 分支根目錄即可。

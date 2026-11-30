@@ -210,6 +210,10 @@ export interface GameState {
   campaignItems: string[];
   selectedCampaignItem: string | null;
   campaignClues: string[];
+  /** v7 optional backward-compatible ambient/decorative pickups */
+  ambientItems?: string[];
+  /** v7 optional backward-compatible opened hidden niche IDs */
+  openedNiches?: string[];
   collectibles: CollectibleId[];
   placedCollectibles: CollectibleId[];
   clearedLevels: LevelId[];
@@ -234,20 +238,65 @@ export interface GameState {
   } | null;
 }
 
+export type SoundEffect =
+  // Original 11 SFX (strictly preserved)
+  | 'pickup'
+  | 'metal_open'
+  | 'wood_open'
+  | 'locked'
+  | 'unlock'
+  | 'paper'
+  | 'switch'
+  | 'cut'
+  | 'alarm'
+  | 'victory'
+  | 'step'
+  // v7 Extended SFX (Footsteps by surface + Metal/Wood/Water/Cloth/Electric/Mechanism = 42 total)
+  | 'step_stone'
+  | 'step_wood'
+  | 'step_water'
+  | 'step_gravel'
+  | 'metal_clank'
+  | 'metal_latch'
+  | 'metal_chain'
+  | 'metal_scrape'
+  | 'metal_key_jingle'
+  | 'metal_bar_rattle'
+  | 'wood_creak'
+  | 'wood_drawer'
+  | 'wood_crate_lid'
+  | 'wood_knock'
+  | 'wood_board_lift'
+  | 'water_drip'
+  | 'water_splash'
+  | 'water_valve'
+  | 'water_flush'
+  | 'water_slosh'
+  | 'cloth_rustle'
+  | 'mat_roll'
+  | 'paper_tear'
+  | 'paper_note'
+  | 'electric_breaker'
+  | 'electric_spark'
+  | 'electric_hum'
+  | 'card_beep'
+  | 'keypad_press'
+  | 'keypad_ok'
+  | 'keypad_err'
+  | 'lever_pull'
+  | 'hoist_chain'
+  | 'pry_brick'
+  | 'niche_open'
+  | 'pickup_metal'
+  | 'pickup_small'
+  | 'relic_place'
+  | 'archive_chime'
+  | 'door_heavy'
+  | 'fail_thud';
+
 export interface InteractionFeedback {
   state: GameState;
-  sound?:
-    | 'pickup'
-    | 'metal_open'
-    | 'wood_open'
-    | 'locked'
-    | 'unlock'
-    | 'paper'
-    | 'switch'
-    | 'cut'
-    | 'alarm'
-    | 'victory'
-    | 'step';
+  sound?: SoundEffect;
   transitionToRoom?: {
     roomId: RoomId;
     entryPortalId: string;

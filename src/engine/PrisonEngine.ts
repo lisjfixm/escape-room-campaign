@@ -6,13 +6,10 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createMaterialLibrary, MaterialLibrary } from './materials';
 import { BuiltRoom } from './rooms/types';
-import { buildRoom01Cell } from './rooms/room_01_cell';
-import { buildRoom02Corridor } from './rooms/room_02_corridor';
-import { buildRoom03Guard } from './rooms/room_03_guard';
-import { buildRoom04Yard } from './rooms/room_04_yard';
-import { buildRoom05Gate } from './rooms/room_05_gate';
-import { buildCampaignRoom } from './rooms/campaignRoomBuilder';
+import { getLevelIdForRoom, loadRoomForLevel, prefetchLevel } from './levels';
+import { CAMPAIGN_ROOMS, getLevelMeta } from '../game/campaignData';
 import { GameState, RoomId } from '../game/types';
+import { DEFAULT_USER_SETTINGS, UserSettings } from '../game/settings';
 import { resolvePlayerMovement } from '../game/collision';
 import {
   advanceInspectTransition,
@@ -43,10 +40,38 @@ export interface EngineCallbacks {
   onInteract: (objectId: string) => void;
   onHoverChange: (hover: EngineHoverInfo | null) => void;
   onInspectChange: (inspect: InspectViewState | null) => void;
-  onStepSound: () => void;
+  onStepSound: (roomId: RoomId) => void;
   onDangerState: (inDanger: boolean, label: string, exposureRatio: number) => void;
   onCaughtByLight: (roomId: RoomId) => void;
   onTickSecond: (elapsedDelta: number) => void;
+  onLoadingChange?: (loading: boolean, label: string, error: string | null) => void;
+}
+
+function getInteractionPriority(objectId: string, kind: 'action' | 'inspect' | 'dual'): number {
+  if (kind === 'inspect') return 4;
+  if (
+    objectId.endsWith('__mech') ||
+    objectId.startsWith('portal__') ||
+    objectId === 'cell_door' ||
+    objectId === 'breaker' ||
+    objectId === 'fence' ||
+    objectId === 'key_slots' ||
+    objectId === 'keypad' ||
+    objectId === 'barrier'
+  ) {
+    return 1;
+  }
+  if (
+    objectId.endsWith('__stash') ||
+    objectId.startsWith('hidden_') ||
+    objectId === 'key_locker' ||
+    objectId === 'mat' ||
+    objectId === 'bed_board' ||
+    objectId === 'closet'
+  ) {
+    return 2;
+  }
+  return 3;
 }
 
 // Pre-allocated scratch vectors/matrices to keep render loop zero-GC
@@ -89,6 +114,11 @@ export class PrisonEngine {
 
   private activeRoom: BuiltRoom | null = null;
   private currentState: GameState;
+  private loadSeq = 0;
+  private pendingRoomId: RoomId | null = null;
+  private pendingEntryPortalId: string | null = null;
+  private userSettings: UserSettings = { ...DEFAULT_USER_SETTINGS };
+  private isCoarsePointer = false;
 
   // Player kinematic pose
   private playerPos = new THREE.Vector3(0, EYE_HEIGHT, 0.8);
@@ -107,11 +137,12 @@ export class PrisonEngine {
   private flashlightTarget: THREE.Object3D;
   private inspectLight: THREE.PointLight;
 
-  // Smooth Close-Up Inspection Camera State (v3 section 0.10)
+  // Smooth Close-Up Inspection Camera State (v3 section 0.10 + v7 pinch-zoom)
   private inspectMode: InspectMode = 'idle';
   private inspectProgress = 0;
   private inspectSpec: InspectSpec | null = null;
   private inspectSnapshot: CameraPoseSnapshot | null = null;
+  private inspectZoomOffset = 0;
   private inspectStartPos: Vec3Tuple = [0, EYE_HEIGHT, 0];
   private inspectViaPos: Vec3Tuple = [0, EYE_HEIGHT, 0];
   private inspectEndPos: Vec3Tuple = [0, EYE_HEIGHT, 0];
@@ -156,6 +187,10 @@ export class PrisonEngine {
     this.currentState = initialState;
     this.callbacks = callbacks;
     this.isSoftwareGl = detectSoftwareGl();
+    this.isCoarsePointer =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(pointer: coarse)').matches;
 
     // Renderer configured per Three.js studio PBR & software-WebGL standards
     this.renderer = new THREE.WebGLRenderer({
@@ -253,13 +288,9 @@ export class PrisonEngine {
     this.dustPoints.name = 'static_dust_motes';
     this.scene.add(this.dustPoints);
 
-    // Load initial room
-    this.loadRoom(initialState.currentRoom, initialState.entryPortalId);
+    // Load initial room asynchronously via chapter code-splitting
+    void this.loadRoom(initialState.currentRoom, initialState.entryPortalId);
     this.syncState(initialState);
-
-    if (!this.isSoftwareGl) {
-      this.renderer.compile(this.scene, this.camera);
-    }
 
     // Bind events & resize observer
     this.bindEvents();
@@ -271,67 +302,124 @@ export class PrisonEngine {
     this.tick();
   }
 
-  private buildRoomById(roomId: RoomId): BuiltRoom {
-    switch (roomId) {
-      case 'room_01_cell':
-        return buildRoom01Cell(this.mats, this.isSoftwareGl);
-      case 'room_02_corridor':
-        return buildRoom02Corridor(this.mats, this.isSoftwareGl);
-      case 'room_03_guard':
-        return buildRoom03Guard(this.mats, this.isSoftwareGl);
-      case 'room_04_yard':
-        return buildRoom04Yard(this.mats, this.isSoftwareGl);
-      case 'room_05_gate':
-        return buildRoom05Gate(this.mats, this.isSoftwareGl);
-      default:
-        return buildCampaignRoom(roomId, this.mats, this.isSoftwareGl);
+  public applySettings(settings: UserSettings) {
+    this.userSettings = { ...settings };
+    if (this.disposed) return;
+
+    const wantLow =
+      this.isSoftwareGl ||
+      settings.qualityTier === 'low' ||
+      (settings.qualityTier === 'auto' && this.isCoarsePointer);
+
+    const maxDpr = wantLow ? 1.15 : Math.min(window.devicePixelRatio || 1, 2);
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : maxDpr);
+
+    if (wantLow && this.composer) {
+      this.composer.dispose();
+      this.composer = null;
+    } else if (!wantLow && !this.isSoftwareGl && !this.composer) {
+      const rect = this.container.getBoundingClientRect();
+      const w = Math.max(1, rect.width || window.innerWidth);
+      const h = Math.max(1, rect.height || window.innerHeight);
+      this.composer = new EffectComposer(this.renderer);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(w, h), 0.34, 0.45, 0.86));
+      this.composer.addPass(new OutputPass());
     }
   }
 
-  public loadRoom(roomId: RoomId, entryPortalId: string | null) {
+  public retryLoadCurrentRoom() {
+    if (this.pendingRoomId) {
+      void this.loadRoom(this.pendingRoomId, this.pendingEntryPortalId);
+    } else {
+      void this.loadRoom(this.currentState.currentRoom, this.currentState.entryPortalId);
+    }
+  }
+
+  public async loadRoom(roomId: RoomId, entryPortalId: string | null) {
+    const seq = ++this.loadSeq;
+    this.pendingRoomId = roomId;
+    this.pendingEntryPortalId = entryPortalId;
+
+    const roomMeta = CAMPAIGN_ROOMS[roomId];
+    const roomLabel = roomMeta
+      ? `${getLevelMeta(roomMeta.levelId).shortName}・${roomMeta.name}`
+      : roomId;
+    this.callbacks.onLoadingChange?.(true, roomLabel, null);
+
+    // Explicitly dispose outgoing room GPU resources before building incoming room (v7 Section 5.3)
     if (this.activeRoom) {
       this.scene.remove(this.activeRoom.group);
       this.activeRoom.dispose();
       this.activeRoom = null;
     }
 
-    const built = this.buildRoomById(roomId);
-    this.activeRoom = built;
-    this.scene.add(built.group);
-    this.scene.background = new THREE.Color(built.backgroundColor);
-    this.scene.fog = new THREE.FogExp2(built.fogColor, built.fogDensity);
+    try {
+      const built = await loadRoomForLevel(roomId, this.mats, this.isSoftwareGl);
+      if (this.disposed || seq !== this.loadSeq) {
+        built.dispose();
+        return;
+      }
 
-    const spawn =
-      (entryPortalId && built.portalSpawns[entryPortalId]) || built.defaultSpawn;
-    this.playerPos.set(spawn.x, EYE_HEIGHT, spawn.z);
-    this.yaw = spawn.yaw;
-    this.targetYaw = spawn.yaw;
-    this.pitch = -0.04;
-    this.targetPitch = -0.04;
-    this.exposureTime = 0;
-    this.forceResetInspect();
+      this.activeRoom = built;
+      this.scene.add(built.group);
+      this.scene.background = new THREE.Color(built.backgroundColor);
+      this.scene.fog = new THREE.FogExp2(built.fogColor, built.fogDensity);
 
-    // Reseed dust motes inside new room bounds
-    const bx = built.bounds.maxX - built.bounds.minX;
-    const bz = built.bounds.maxZ - built.bounds.minZ;
-    const count = this.dustPositions.length / 3;
-    for (let i = 0; i < count; i++) {
-      this.dustPositions[i * 3] = built.bounds.minX + Math.random() * bx;
-      this.dustPositions[i * 3 + 1] = 0.25 + Math.random() * 2.4;
-      this.dustPositions[i * 3 + 2] = built.bounds.minZ + Math.random() * bz;
+      const spawn =
+        (entryPortalId && built.portalSpawns[entryPortalId]) || built.defaultSpawn;
+      this.playerPos.set(spawn.x, EYE_HEIGHT, spawn.z);
+      this.yaw = spawn.yaw;
+      this.targetYaw = spawn.yaw;
+      this.pitch = -0.04;
+      this.targetPitch = -0.04;
+      this.exposureTime = 0;
+      this.forceResetInspect();
+
+      // Reseed dust motes inside new room bounds
+      const bx = built.bounds.maxX - built.bounds.minX;
+      const bz = built.bounds.maxZ - built.bounds.minZ;
+      const count = this.dustPositions.length / 3;
+      for (let i = 0; i < count; i++) {
+        this.dustPositions[i * 3] = built.bounds.minX + Math.random() * bx;
+        this.dustPositions[i * 3 + 1] = 0.25 + Math.random() * 2.4;
+        this.dustPositions[i * 3 + 2] = built.bounds.minZ + Math.random() * bz;
+      }
+      (this.dustPoints.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+
+      built.applyState(this.currentState);
+      if (!this.isSoftwareGl) {
+        this.renderer.compile(this.scene, this.camera);
+      }
+
+      this.callbacks.onLoadingChange?.(false, roomLabel, null);
+
+      // Silent background prefetch of any adjacent cross-chapter level connected to this room
+      const curLevel = getLevelIdForRoom(roomId);
+      if (roomMeta) {
+        for (const conn of roomMeta.connections) {
+          const targetLevel = getLevelIdForRoom(conn.targetRoom);
+          if (targetLevel !== curLevel) {
+            prefetchLevel(targetLevel);
+          }
+        }
+      }
+    } catch (err) {
+      if (this.disposed || seq !== this.loadSeq) return;
+      const msg = err instanceof Error ? err.message : '場景資源載入失敗，請重試。';
+      this.callbacks.onLoadingChange?.(true, roomLabel, msg);
     }
-    (this.dustPoints.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
-
-    built.applyState(this.currentState);
   }
 
   public syncState(nextState: GameState) {
     const prevPhase = this.currentState.phase;
-    const roomChanged = this.activeRoom?.roomId !== nextState.currentRoom;
+    const roomChanged =
+      this.pendingRoomId !== nextState.currentRoom &&
+      this.activeRoom?.roomId !== nextState.currentRoom;
     this.currentState = nextState;
 
     if (roomChanged) {
-      this.loadRoom(nextState.currentRoom, nextState.entryPortalId);
+      void this.loadRoom(nextState.currentRoom, nextState.entryPortalId);
     } else if (this.activeRoom) {
       this.activeRoom.applyState(nextState);
     }
@@ -456,9 +544,23 @@ export class PrisonEngine {
     this.inspectTargetQuat.setFromRotationMatrix(_lookMat);
 
     this.inspectSpec = spec;
+    this.inspectZoomOffset = 0;
     this.inspectMode = 'entering';
     this.inspectProgress = 0;
     this.callbacks.onInspectChange({ mode: 'entering', spec });
+  }
+
+  /**
+   * Adjusts close-up inspect FOV offset for mobile pinch-zoom or desktop zoom controls.
+   * Negative deltaFov zooms in; positive deltaFov zooms out.
+   */
+  public adjustInspectZoom(deltaFov: number) {
+    if (this.inspectMode === 'idle') return;
+    this.inspectZoomOffset = THREE.MathUtils.clamp(this.inspectZoomOffset + deltaFov, -18, 14);
+  }
+
+  public resetInspectZoom() {
+    this.inspectZoomOffset = 0;
   }
 
   /**
@@ -482,6 +584,7 @@ export class PrisonEngine {
     }
     this.inspectMode = 'idle';
     this.inspectProgress = 0;
+    this.inspectZoomOffset = 0;
     this.inspectSpec = null;
     this.inspectSnapshot = null;
     this.inspectLight.intensity = 0;
@@ -491,11 +594,10 @@ export class PrisonEngine {
   private raycastFromNdc(ndc: THREE.Vector2): EngineHoverInfo | null {
     if (!this.activeRoom) return null;
     this.raycaster.setFromCamera(ndc, this.camera);
-    this.raycaster.far = MAX_INTERACT_DIST;
+    this.raycaster.far = this.isCoarsePointer ? MAX_INTERACT_DIST + 0.55 : MAX_INTERACT_DIST;
 
     const meshes = this.activeRoom.interactables
       .filter((t) => {
-        // Ensure entire parent chain is visible
         let curr: THREE.Object3D | null = t.mesh;
         while (curr) {
           if (!curr.visible) return false;
@@ -508,21 +610,44 @@ export class PrisonEngine {
     const hits = this.raycaster.intersectObjects(meshes, true);
     if (hits.length === 0) return null;
 
-    // Walk up from hit mesh to find registered objectId
-    let node: THREE.Object3D | null = hits[0].object;
-    while (node) {
-      if (node.userData?.objectId) {
-        return {
-          objectId: node.userData.objectId as string,
-          label: (node.userData.label as string) || '',
-          distance: hits[0].distance,
-          kind: (node.userData.kind as 'action' | 'inspect' | 'dual') || 'action',
-          inspect: node.userData.inspect as InspectSpec | undefined,
-        };
+    // Resolve unique candidate interactables and apply v7 Section 2.3 priority order
+    // (main mechanism > stash container > pickup > inspect decor) when hits overlap closely
+    const candidates: Array<{ info: EngineHoverInfo; priority: number }> = [];
+    const seenIds = new Set<string>();
+    const nearestDist = hits[0].distance;
+
+    for (const h of hits) {
+      if (h.distance > nearestDist + 0.52) break;
+      let node: THREE.Object3D | null = h.object;
+      while (node) {
+        if (node.userData?.objectId) {
+          const oid = node.userData.objectId as string;
+          if (!seenIds.has(oid)) {
+            seenIds.add(oid);
+            const kind = (node.userData.kind as 'action' | 'inspect' | 'dual') || 'action';
+            candidates.push({
+              info: {
+                objectId: oid,
+                label: (node.userData.label as string) || '',
+                distance: h.distance,
+                kind,
+                inspect: node.userData.inspect as InspectSpec | undefined,
+              },
+              priority: getInteractionPriority(oid, kind),
+            });
+          }
+          break;
+        }
+        node = node.parent;
       }
-      node = node.parent;
     }
-    return null;
+
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => {
+      if (a.priority !== b.priority) return a.priority - b.priority;
+      return a.info.distance - b.info.distance;
+    });
+    return candidates[0].info;
   }
 
   private handleResize = () => {
@@ -625,8 +750,9 @@ export class PrisonEngine {
       ) {
         this.dragMoved = true;
       }
-      const yawSens = isTouch ? 0.0056 : 0.0042;
-      const pitchSens = isTouch ? 0.0046 : 0.0036;
+      const sensMult = this.userSettings.lookSensitivity || 1;
+      const yawSens = (isTouch ? 0.0056 : 0.0042) * sensMult;
+      const pitchSens = (isTouch ? 0.0046 : 0.0036) * sensMult;
       this.targetYaw -= dx * yawSens;
       this.targetPitch = THREE.MathUtils.clamp(
         this.targetPitch - dy * pitchSens,
@@ -669,14 +795,29 @@ export class PrisonEngine {
       return;
     }
 
-    // Short click/tap interacts with tapped 3D object directly (with center-reticle fallback)
+    // Short click/tap interacts with tapped 3D object directly (with generous touch cone + center-reticle fallback)
     if (!this.dragMoved) {
       const rect = this.renderer.domElement.getBoundingClientRect();
-      _clickNdc.set(
-        ((e.clientX - rect.left) / rect.width) * 2 - 1,
-        -((e.clientY - rect.top) / rect.height) * 2 + 1,
-      );
-      const hit = this.raycastFromNdc(_clickNdc) || this.raycastFromNdc(_rayOrigin.set(0, 0));
+      const baseX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      const baseY = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      _clickNdc.set(baseX, baseY);
+      let hit = this.raycastFromNdc(_clickNdc);
+      if (!hit && e.pointerType === 'touch') {
+        const offsets = [
+          [0.035, 0],
+          [-0.035, 0],
+          [0, 0.035],
+          [0, -0.035],
+        ];
+        for (const [ox, oy] of offsets) {
+          _clickNdc.set(baseX + ox, baseY + oy);
+          hit = this.raycastFromNdc(_clickNdc);
+          if (hit) break;
+        }
+      }
+      if (!hit) {
+        hit = this.raycastFromNdc(_rayOrigin.set(0, 0));
+      }
       if (hit) {
         if (hit.kind === 'inspect' && hit.inspect) {
           this.enterInspect(hit.inspect);
@@ -814,7 +955,11 @@ export class PrisonEngine {
         );
         this.camera.quaternion.copy(this.inspectCurQuat);
 
-        const baseTargetFov = this.inspectSpec.fov ?? 46;
+        const baseTargetFov = THREE.MathUtils.clamp(
+          (this.inspectSpec.fov ?? 46) + this.inspectZoomOffset,
+          24,
+          72,
+        );
         const targetFov =
           this.camera.aspect < 0.85
             ? Math.min(84, baseTargetFov * (0.85 / Math.max(0.46, this.camera.aspect)))
@@ -888,11 +1033,11 @@ export class PrisonEngine {
       this.playerPos.z = resolved.z;
       this.walkDistance += movedDist;
 
-      // Distance-synced footstep audio
+      // Distance-synced surface-aware footstep audio
       const cycle = Math.floor(this.walkDistance / 1.15);
       if (cycle > this.lastStepCycle) {
         this.lastStepCycle = cycle;
-        this.callbacks.onStepSound();
+        this.callbacks.onStepSound(this.activeRoom.roomId);
       }
     }
 

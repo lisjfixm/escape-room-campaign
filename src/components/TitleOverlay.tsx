@@ -1,11 +1,15 @@
 import React from 'react';
-import { MapIcon, TitleEmblemSvg } from './Icons';
+import { MapIcon, MusicIcon, SoundIcon, TitleEmblemSvg } from './Icons';
 
 interface TitleOverlayProps {
   onStart: () => void;
   onOpenCampaignMap: () => void;
   hasSavedProgress?: boolean;
   onContinueSaved?: () => void;
+  bgmEnabled?: boolean;
+  sfxEnabled?: boolean;
+  onToggleBgm?: () => void;
+  onToggleSfx?: () => void;
 }
 
 export const TitleOverlay: React.FC<TitleOverlayProps> = ({
@@ -13,6 +17,10 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
   onOpenCampaignMap,
   hasSavedProgress = false,
   onContinueSaved,
+  bgmEnabled = true,
+  sfxEnabled = true,
+  onToggleBgm,
+  onToggleSfx,
 }) => {
   return (
     <div
@@ -22,20 +30,65 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
           'linear-gradient(100deg, rgba(12,15,14,0.90) 0%, rgba(12,15,14,0.62) 50%, rgba(12,15,14,0.18) 100%)',
       }}
     >
-      {/* Top left quiet edition metadata (no pill box) */}
-      <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-[11px] sm:text-xs tracking-[0.14em] sm:tracking-[0.2em] text-[#a8a293]">
-        <span>七章四十七房全戰役</span>
-        <span aria-hidden="true">·</span>
-        <span>六枚隱藏收集品</span>
-        <span aria-hidden="true">·</span>
-        <span>雙重結局</span>
+      {/* Top row: quiet edition metadata + independent BGM/SFX quick switches */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-[11px] sm:text-xs tracking-[0.14em] sm:tracking-[0.2em] text-[#b4aea0]">
+          <span>七章四十七房全戰役</span>
+          <span aria-hidden="true">·</span>
+          <span>六枚隱藏收集品</span>
+          <span aria-hidden="true">·</span>
+          <span>雙重結局</span>
+        </div>
+
+        {(onToggleBgm || onToggleSfx) && (
+          <div className="flex items-center gap-2 pointer-events-auto shrink-0">
+            {onToggleBgm && (
+              <button
+                type="button"
+                aria-label={bgmEnabled ? '關閉配樂' : '開啟配樂'}
+                title={bgmEnabled ? '配樂：開啟' : '配樂：關閉'}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onToggleBgm();
+                }}
+                className={`min-w-[44px] min-h-[44px] px-2.5 flex items-center justify-center gap-1.5 border text-xs cursor-pointer transition-colors ${
+                  bgmEnabled
+                    ? 'bg-[#171c1a]/92 border-[#59615c] text-[#e2dcd0] hover:bg-[#232b27]'
+                    : 'bg-[#121514]/88 border-[#3b3f3c] text-[#8d887c] hover:bg-[#1e2321]'
+                }`}
+              >
+                <MusicIcon muted={!bgmEnabled} />
+                <span className="hidden sm:inline">{bgmEnabled ? '配樂開' : '配樂關'}</span>
+              </button>
+            )}
+            {onToggleSfx && (
+              <button
+                type="button"
+                aria-label={sfxEnabled ? '關閉音效' : '開啟音效'}
+                title={sfxEnabled ? '音效：開啟' : '音效：關閉'}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onToggleSfx();
+                }}
+                className={`min-w-[44px] min-h-[44px] px-2.5 flex items-center justify-center gap-1.5 border text-xs cursor-pointer transition-colors ${
+                  sfxEnabled
+                    ? 'bg-[#171c1a]/92 border-[#59615c] text-[#e2dcd0] hover:bg-[#232b27]'
+                    : 'bg-[#121514]/88 border-[#3b3f3c] text-[#8d887c] hover:bg-[#1e2321]'
+                }`}
+              >
+                <SoundIcon muted={!sfxEnabled} />
+                <span className="hidden sm:inline">{sfxEnabled ? '音效開' : '音效關'}</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Main Title Emblem & Actions anchored over left negative space */}
       <div className="max-w-lg flex flex-col items-start gap-4 sm:gap-6 pointer-events-auto">
         <TitleEmblemSvg className="w-[260px] sm:w-[350px] md:w-[400px] max-w-full h-auto drop-shadow-[0_10px_28px_rgba(0,0,0,0.75)]" />
 
-        <p className="text-xs sm:text-sm leading-relaxed text-[#c2bdb0] max-w-md">
+        <p className="text-xs sm:text-sm leading-relaxed text-[#cac5b8] max-w-md">
           從廢棄監獄單人牢房甦醒，穿越地下排水網、廢棄小鎮、警署大樓、貨運列車與碼頭倉庫共四十七座獨立寫實空間。蒐集六枚遺落證物，開啟隱藏檔案室揭開 1984 封鎖真相。
         </p>
 
@@ -81,9 +134,9 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
       </div>
 
       {/* Flat borderless single-line control hint in bottom safe margin */}
-      <div className="text-[11px] sm:text-xs text-[#9c988c] tracking-wider leading-relaxed">
+      <div className="text-[11px] sm:text-xs text-[#a5a094] tracking-wider leading-relaxed">
         <span className="hidden sm:inline">
-          WASD 移動 · 拖曳滑鼠轉動視角 · 點擊或 E 鍵互動 · V 鍵近距檢視 · J 鍵戰役地圖與筆記 · P 鍵暫停
+          WASD 移動 · 拖曳滑鼠轉動視角 · 點擊或 E 鍵互動 · V 鍵近距檢視 · J 鍵戰役地圖與筆記 · P 鍵暫停與設定
         </span>
         <span className="sm:hidden">
           左下搖桿移動 · 滑動畫面轉動視角 · 點擊物件或右下按鈕互動

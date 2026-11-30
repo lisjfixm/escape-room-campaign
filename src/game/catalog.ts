@@ -162,6 +162,7 @@ export const ITEM_META: Record<ItemId, ItemMeta> = {
 export interface ClueMeta {
   id: ClueId;
   title: string;
+  layer: '顯性' | '環境' | '隱藏' | '敘事';
   room: RoomId;
   source: string;
   body: string;
@@ -172,6 +173,7 @@ export const CLUE_META: Record<ClueId, ClueMeta> = {
   clue_wall_carving: {
     id: 'clue_wall_carving',
     title: '南牆幾何刻痕',
+    layer: '環境',
     room: 'room_01_cell',
     source: '單人牢房・南牆抹灰處',
     body: '牆面留有三枚以指甲與鐵片深深刻下的符號：三角形（3邊）、正方形（4邊）、圓形（0角）。旁邊有一道細微箭頭指向順序。',
@@ -180,6 +182,7 @@ export const CLUE_META: Record<ClueId, ClueMeta> = {
   clue_note_pillow: {
     id: 'clue_note_pillow',
     title: '前任囚犯的字條',
+    layer: '顯性',
     room: 'room_01_cell',
     source: '單人牢房・枕頭下方',
     body: '「水箱裡藏著磨利的鐵片，別讓守衛看見。掀開草蓆，撬起床板夾層就能拿到前半截鑰匙；南牆氣窗下方磚縫裡塞著小鐵鉤。打開遞食小閘，把鐵鉤伸出去撥動門鎖，就能溜進走廊。」',
@@ -188,6 +191,7 @@ export const CLUE_META: Record<ClueId, ClueMeta> = {
   clue_duty_roster: {
     id: 'clue_duty_roster',
     title: '走廊值班表與巡邏圖',
+    layer: '顯性',
     room: 'room_02_corridor',
     source: '走廊・軟木告示板',
     body: '泛黃值班表記錄巡邏探照燈每十秒掃過長廊一次，遇光時可躲入木壁櫥避開視線。備註欄潦草寫道：「鑰匙板掛鎖鑰匙斷成兩半，另半掉入地溝格板下；消防栓內備有麻繩。」',
@@ -196,6 +200,7 @@ export const CLUE_META: Record<ClueId, ClueMeta> = {
   clue_stair_peephole: {
     id: 'clue_stair_peephole',
     title: '樓梯門觀察孔刻字',
+    layer: '環境',
     room: 'room_02_corridor',
     source: '走廊・生鐵樓梯門',
     body: '鐵門已從外側焊死無法通行，但掀開觀察孔鐵蓋時，門框內緣刻著兩位模糊數字，旁邊註記「值班室鑰匙櫃前兩碼」。',
@@ -204,6 +209,7 @@ export const CLUE_META: Record<ClueId, ClueMeta> = {
   clue_file_note: {
     id: 'clue_file_note',
     title: '檔案抽屜殘頁',
+    layer: '顯性',
     room: 'room_03_guard',
     source: '警衛值班室・灰綠檔案櫃',
     body: '抽屜最深處壓著一張沾有菸灰的備忘紙：「本季鑰匙櫃四碼已更新，前兩碼沿用梯間門框刻號，後兩碼改為第三碼 2、第四碼 9。門禁卡收在辦公桌下暗格。」',
@@ -212,6 +218,7 @@ export const CLUE_META: Record<ClueId, ClueMeta> = {
   clue_hidden_note: {
     id: 'clue_hidden_note',
     title: '暗格門禁備忘',
+    layer: '隱藏',
     room: 'room_03_guard',
     source: '警衛值班室・辦公桌下暗格',
     body: '暗格內除了警衛鑰匙卡之外，還寫著放風場守則：「晚班進入放風場前先切斷監視器畫面確認掃燈週期，再以起子打開棚下工具箱。」',
@@ -220,6 +227,7 @@ export const CLUE_META: Record<ClueId, ClueMeta> = {
   clue_monitor_yard: {
     id: 'clue_monitor_yard',
     title: '監視器放風場畫面',
+    layer: '環境',
     room: 'room_03_guard',
     source: '警衛值班室・監視器螢幕',
     body: '切換至放風場鏡頭後，畫面顯示北牆鐵絲網處於通電狀態，西北牆段掛有生鐵斷電箱，而瞭望台掃燈每隔數秒來回掃射中央空地。',
@@ -228,6 +236,7 @@ export const CLUE_META: Record<ClueId, ClueMeta> = {
   clue_breaker_map: {
     id: 'clue_breaker_map',
     title: '放風場斷電位置圖',
+    layer: '顯性',
     room: 'room_03_guard',
     source: '警衛值班室・鑰匙櫃內部',
     body: '手繪平面圖標出放風場三個逃離點：拉下牆邊斷電箱閘刀後，可用剪鉗剪開北側鐵絲網、用剪鉗開啟牆腳排水溝鐵蓋，或組合「麻繩＋重型鐵鉤＋繩索扣」攀越圍牆進入大門警衛亭。',
@@ -236,6 +245,7 @@ export const CLUE_META: Record<ClueId, ClueMeta> = {
   clue_gate_logbook: {
     id: 'clue_gate_logbook',
     title: '警衛亭出入登記簿',
+    layer: '敘事',
     room: 'room_05_gate',
     source: '大門警衛亭・木貼皮小桌',
     body: '登記簿末頁留著交班公式：「開啟外大門須先於機構牆插入大門鑰匙與萬用鑰匙，再於黃銅密碼盤輸入四碼：前三碼取牢房南牆幾何邊數順序（△ □ ○），末碼取監區房號總數（5）。」',

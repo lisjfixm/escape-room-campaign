@@ -2,7 +2,7 @@
  * @license
  * SPDX-License-Identifier: Apache-2.0
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   combineItems,
   createInitialState,
@@ -18,13 +18,31 @@ import {
 } from './game/campaignState';
 import { GameState, ItemId, RoomId } from './game/types';
 import { CAMPAIGN_ROOMS, getLevelMeta } from './game/campaignData';
-import { EngineHoverInfo, InspectViewState, PrisonEngine } from './engine/PrisonEngine';
-import { PrisonAudio } from './engine/audio';
+import {
+  getProgressiveHint,
+  HintTier,
+  ProgressiveHintResult,
+} from './game/hintEngine';
+import {
+  loadUserSettings,
+  saveUserSettings,
+  UserSettings,
+} from './game/settings';
+import type { EngineHoverInfo, InspectViewState, PrisonEngine } from './engine/PrisonEngine';
+import { PrisonAudioEngine } from './engine/audio';
 import { TitleOverlay } from './components/TitleOverlay';
 import { GameHud } from './components/GameHud';
-import { InspectModal } from './components/InspectModal';
-import { InspectOverlay } from './components/InspectOverlay';
-import { StatusModal } from './components/StatusModal';
+import { RetryIcon } from './components/Icons';
+
+const InspectModal = React.lazy(() =>
+  import('./components/InspectModal').then((m) => ({ default: m.InspectModal })),
+);
+const InspectOverlay = React.lazy(() =>
+  import('./components/InspectOverlay').then((m) => ({ default: m.InspectOverlay })),
+);
+const StatusModal = React.lazy(() =>
+  import('./components/StatusModal').then((m) => ({ default: m.StatusModal })),
+);
 
 function shouldAutostart(): boolean {
   if (typeof window === 'undefined') return false;
@@ -39,32 +57,81 @@ export default function App() {
   const [hasSavedProgress, setHasSavedProgress] = useState<boolean>(
     () => loadSavedCampaignPatch() !== null,
   );
+  const [settings, setSettings] = useState<UserSettings>(() => loadUserSettings());
   const [hoverTarget, setHoverTarget] = useState<EngineHoverInfo | null>(null);
   const [inspectView, setInspectView] = useState<InspectViewState | null>(null);
-  const [muted, setMuted] = useState(false);
+  const [activeHint, setActiveHint] = useState<ProgressiveHintResult | null>(null);
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [dangerInfo, setDangerInfo] = useState({ inDanger: false, label: '', ratio: 0 });
+  const [loadingInfo, setLoadingInfo] = useState<{
+    loading: boolean;
+    label: string;
+    error: string | null;
+  }>({ loading: false, label: '', error: null });
 
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<PrisonEngine | null>(null);
-  const audioRef = useRef<PrisonAudio | null>(null);
+  const audioRef = useRef<PrisonAudioEngine | null>(null);
   const stateRef = useRef<GameState>(gameState);
   stateRef.current = gameState;
   const inspectRef = useRef<InspectViewState | null>(inspectView);
   inspectRef.current = inspectView;
+  const settingsRef = useRef<UserSettings>(settings);
+  settingsRef.current = settings;
 
-  // Sync body[data-state], WebGL engine, and audio pause state
+  // Sync user settings to localStorage, audio engine, and 3D engine
+  useEffect(() => {
+    saveUserSettings(settings);
+    audioRef.current?.applySettings(settings);
+    engineRef.current?.applySettings(settings);
+  }, [settings]);
+
+  const updateSettings = useCallback((patch: Partial<UserSettings>) => {
+    setSettings((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  // Sync body[data-state], WebGL engine, and 4-layer chapter audio context
   useEffect(() => {
     document.body.dataset.state = gameState.phase;
+    const roomMeta = CAMPAIGN_ROOMS[gameState.currentRoom];
     if (audioRef.current) {
       audioRef.current.setPaused(gameState.phase !== 'playing');
+      if (roomMeta) {
+        const waterDrained =
+          roomMeta.levelId === 'L2' &&
+          (gameState.campaignObjects[`${gameState.currentRoom}__mech`] === 'active' ||
+            gameState.campaignObjects['room_12_pump__mech'] === 'active');
+        const tensionBoost =
+          gameState.endingType === 'true'
+            ? 0.9
+            : gameState.currentRoom === 'room_57_gate'
+              ? 0.85
+              : dangerInfo.inDanger
+                ? 0.65
+                : 0;
+        audioRef.current.setRoomContext(roomMeta.levelId, gameState.currentRoom, {
+          tensionBoost,
+          waterDrained,
+        });
+      }
     }
     if (engineRef.current) {
       engineRef.current.syncState(gameState);
     }
-  }, [gameState]);
+  }, [gameState, dangerInfo.inDanger]);
 
-  // Persist campaign progress on meaningful state transitions (room, inventory, clues, collectibles, mechanisms)
+  // Reset active progressive hint whenever player enters a new room or advances puzzle state
+  useEffect(() => {
+    setActiveHint(null);
+  }, [
+    gameState.currentRoom,
+    gameState.inventory.length,
+    gameState.campaignItems.length,
+    gameState.campaignObjects,
+    gameState.objects,
+  ]);
+
+  // Persist campaign progress (schema backward-compatible with v0.5 save key)
   useEffect(() => {
     if (gameState.phase === 'playing') {
       saveCampaignProgress(gameState);
@@ -76,6 +143,8 @@ export default function App() {
     gameState.visitedRooms,
     gameState.inventory,
     gameState.campaignItems,
+    gameState.ambientItems,
+    gameState.openedNiches,
     gameState.discoveredClues,
     gameState.campaignClues,
     gameState.collectibles,
@@ -96,58 +165,81 @@ export default function App() {
     });
   }, []);
 
-  // Mount Three.js WebGLRenderer & Audio once
+  // Dynamically import Three.js PrisonEngine on mount to keep initial screen JS lean (<300KB gzip)
   useEffect(() => {
-    if (!mountRef.current) return;
-    const audio = new PrisonAudio();
+    const container = mountRef.current;
+    if (!container) return;
+    let cancelled = false;
+
+    const audio = new PrisonAudioEngine();
+    audio.applySettings(settingsRef.current);
     audioRef.current = audio;
 
-    const engine = new PrisonEngine(mountRef.current, stateRef.current, {
-      onInteract: (objectId) => handleInteract(objectId),
-      onHoverChange: (hover) => setHoverTarget(hover),
-      onInspectChange: (inspect) => {
-        const prevInspect = inspectRef.current;
-        setInspectView(inspect);
-        if (inspect && (!prevInspect || prevInspect.spec.id !== inspect.spec.id)) {
-          audio.play('paper');
-          const clueId = inspect.spec.recordClueId;
-          if (clueId) {
-            setGameState((prev) => {
-              if (prev.discoveredClues.includes(clueId)) return prev;
-              return {
-                ...prev,
-                discoveredClues: [...prev.discoveredClues, clueId],
-              };
-            });
-          }
-        }
-      },
-      onStepSound: () => audio.play('step'),
-      onDangerState: (inDanger, label, ratio) => setDangerInfo({ inDanger, label, ratio }),
-      onCaughtByLight: (roomId) => {
-        audio.play('alarm');
-        setGameState((prev) => ({
-          ...prev,
-          alertsTriggered: prev.alertsTriggered + 1,
-          lastMessage:
-            roomId === 'room_02_corridor'
-              ? '被巡邏光束發現！你迅速退回牢房入口處，請趁光束移開或躲入西側木壁櫥。'
-              : '被瞭望台掃燈照到！你退回值班室後門邊，請躲在鐵皮棚下等待掃燈移開。',
-          messageSeq: prev.messageSeq + 1,
-        }));
-      },
-      onTickSecond: (sec) => {
-        setGameState((prev) =>
-          prev.phase === 'playing'
-            ? { ...prev, elapsedSeconds: prev.elapsedSeconds + sec }
-            : prev,
-        );
-      },
-    });
-    engineRef.current = engine;
+    setLoadingInfo({ loading: true, label: '正在初始化監獄場景……', error: null });
+
+    import('./engine/PrisonEngine')
+      .then(({ PrisonEngine: EngineClass }) => {
+        if (cancelled || !mountRef.current) return;
+        const engine = new EngineClass(mountRef.current, stateRef.current, {
+          onInteract: (objectId) => handleInteract(objectId),
+          onHoverChange: (hover) => setHoverTarget(hover),
+          onInspectChange: (inspect) => {
+            const prevInspect = inspectRef.current;
+            setInspectView(inspect);
+            if (inspect && (!prevInspect || prevInspect.spec.id !== inspect.spec.id)) {
+              audio.play('paper');
+              const clueId = inspect.spec.recordClueId;
+              if (clueId) {
+                setGameState((prev) => {
+                  if (prev.discoveredClues.includes(clueId)) return prev;
+                  return {
+                    ...prev,
+                    discoveredClues: [...prev.discoveredClues, clueId],
+                  };
+                });
+              }
+            }
+          },
+          onStepSound: (roomId) => audio.playFootstepForRoom(roomId),
+          onDangerState: (inDanger, label, ratio) => setDangerInfo({ inDanger, label, ratio }),
+          onCaughtByLight: (roomId) => {
+            audio.play('alarm');
+            setGameState((prev) => ({
+              ...prev,
+              alertsTriggered: prev.alertsTriggered + 1,
+              lastMessage:
+                roomId === 'room_02_corridor'
+                  ? '被巡邏光束發現！你迅速退回牢房入口處，請趁光束移開或躲入西側木壁櫥。'
+                  : '被瞭望台掃燈照到！你退回值班室後門邊，請躲在鐵皮棚下等待掃燈移開。',
+              messageSeq: prev.messageSeq + 1,
+            }));
+          },
+          onTickSecond: (sec) => {
+            setGameState((prev) =>
+              prev.phase === 'playing'
+                ? { ...prev, elapsedSeconds: prev.elapsedSeconds + sec }
+                : prev,
+            );
+          },
+          onLoadingChange: (loading, label, error) => {
+            setLoadingInfo({ loading, label, error });
+          },
+        });
+        engine.applySettings(settingsRef.current);
+        engineRef.current = engine;
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setLoadingInfo({
+          loading: true,
+          label: '場景核心載入失敗',
+          error: err instanceof Error ? err.message : '無法初始化 3D 渲染引擎，請重新整理。',
+        });
+      });
 
     return () => {
-      engine.dispose();
+      cancelled = true;
+      engineRef.current?.dispose();
       engineRef.current = null;
       audio.dispose();
       audioRef.current = null;
@@ -180,13 +272,16 @@ export default function App() {
     setHoverTarget(null);
     setInspectView(null);
     const base = createInitialState(true);
+    const targetRoom = (patch.currentRoom as RoomId) || 'room_01_cell';
     setGameState({
       ...base,
       ...patch,
       objects: { ...base.objects, ...(patch.objects ?? {}) },
+      ambientItems: Array.isArray(patch.ambientItems) ? patch.ambientItems : [],
+      openedNiches: Array.isArray(patch.openedNiches) ? patch.openedNiches : [],
       phase: 'playing',
       activeModal: null,
-      lastMessage: `已載入先前戰役進度：${CAMPAIGN_ROOMS[(patch.currentRoom as RoomId) || 'room_01_cell'].name}。`,
+      lastMessage: `已載入先前戰役進度：${CAMPAIGN_ROOMS[targetRoom]?.name ?? targetRoom}。`,
       messageSeq: base.messageSeq + 1,
     });
   }, [startGame]);
@@ -200,6 +295,7 @@ export default function App() {
     setDangerInfo({ inDanger: false, label: '', ratio: 0 });
     setHoverTarget(null);
     setInspectView(null);
+    setActiveHint(null);
     setGameState(createInitialState(true));
   }, []);
 
@@ -208,15 +304,24 @@ export default function App() {
     setDangerInfo({ inDanger: false, label: '', ratio: 0 });
     setHoverTarget(null);
     setInspectView(null);
+    setActiveHint(null);
     setGameState(createInitialState(false));
   }, []);
 
-  const toggleMute = useCallback(() => {
-    setMuted((prev) => {
-      const next = !prev;
-      audioRef.current?.setMuted(next);
-      return next;
+  const toggleBgm = useCallback(() => {
+    setSettings((prev) => ({ ...prev, bgmEnabled: !prev.bgmEnabled }));
+  }, []);
+
+  const toggleSfx = useCallback(() => {
+    setSettings((prev) => ({ ...prev, sfxEnabled: !prev.sfxEnabled }));
+  }, []);
+
+  const handleRequestHint = useCallback(() => {
+    setActiveHint((prev) => {
+      const nextTier: HintTier = !prev ? 1 : prev.tier === 1 ? 2 : 3;
+      return getProgressiveHint(stateRef.current, nextTier);
     });
+    audioRef.current?.play('paper');
   }, []);
 
   const toggleFlashlight = useCallback(() => {
@@ -257,13 +362,13 @@ export default function App() {
   const handleJumpRoom = useCallback((roomId: RoomId) => {
     document.body.dataset.state = 'playing';
     audioRef.current?.startAmbience();
-    audioRef.current?.play('step');
+    audioRef.current?.playFootstepForRoom(roomId);
     setDangerInfo({ inDanger: false, label: '', ratio: 0 });
     setInspectView(null);
     setGameState((prev) => {
       const room = CAMPAIGN_ROOMS[roomId];
       const lvl = getLevelMeta(room.levelId);
-      const entered = enterCampaignRoom(
+      return enterCampaignRoom(
         {
           ...prev,
           phase: 'playing',
@@ -274,7 +379,6 @@ export default function App() {
         null,
         `已傳送至【${lvl.shortName}】「${room.name}」——${room.role}。`,
       );
-      return entered;
     });
   }, []);
 
@@ -348,7 +452,9 @@ export default function App() {
       if (e.code === 'KeyP' && !e.repeat) {
         setGameState((prev) => ({ ...prev, phase: 'paused', activeModal: null }));
       } else if (e.code === 'KeyM' && !e.repeat) {
-        toggleMute();
+        toggleSfx();
+      } else if (e.code === 'KeyI' && !e.repeat) {
+        handleRequestHint();
       } else if (e.code === 'KeyJ' && !e.repeat) {
         setGameState((prev) => ({
           ...prev,
@@ -373,7 +479,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [startGame, toggleMute, toggleFlashlight]);
+  }, [startGame, toggleSfx, handleRequestHint, toggleFlashlight]);
 
   const handleVirtualMove = useCallback((fwd: number, strafe: number) => {
     engineRef.current?.setVirtualMove(fwd, strafe);
@@ -391,6 +497,10 @@ export default function App() {
     engineRef.current?.exitInspect();
   }, []);
 
+  const handleInspectZoom = useCallback((deltaFov: number) => {
+    engineRef.current?.adjustInspectZoom(deltaFov);
+  }, []);
+
   return (
     <main
       data-inspecting={inspectView ? inspectView.spec.id : ''}
@@ -404,12 +514,60 @@ export default function App() {
         className="w-full h-full touch-none"
       />
 
+      {/* Atmospheric Chapter Transition / Error Recovery Overlay (v7 Section 5.4) */}
+      {loadingInfo.loading && (
+        <div
+          data-testid="scene-loading-overlay"
+          className="fixed inset-0 z-30 flex items-center justify-center bg-[#0f1311]/92 p-6 pointer-events-auto"
+        >
+          <div className="max-w-sm w-full bg-[#161a18] border border-[#4c524d] p-5 text-center text-[#e6e1d5] shadow-2xl">
+            <div className="flex justify-center mb-3">
+              <svg
+                viewBox="0 0 36 36"
+                className={`w-8 h-8 text-[#cfa25a] ${loadingInfo.error ? '' : 'animate-spin'}`}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                aria-hidden="true"
+              >
+                <circle cx="18" cy="18" r="14" strokeOpacity="0.22" />
+                <path d="M18 4 A14 14 0 0 1 32 18" strokeLinecap="round" />
+              </svg>
+            </div>
+            <div className="font-display-serif text-base font-semibold tracking-wider">
+              {loadingInfo.label || '正在切換場景……'}
+            </div>
+            {loadingInfo.error ? (
+              <div className="mt-3 flex flex-col items-center gap-3">
+                <p className="text-xs text-[#e0937a] leading-relaxed">{loadingInfo.error}</p>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.retryLoadCurrentRoom()}
+                  className="min-h-[44px] px-5 bg-[#7a452b] hover:bg-[#915436] border border-[#b57b59] text-xs text-[#f5efe4] flex items-center gap-2 cursor-pointer"
+                >
+                  <RetryIcon />
+                  <span>重新載入場景</span>
+                </button>
+              </div>
+            ) : (
+              <p className="mt-1.5 text-xs text-[#a5a094]">
+                正在載入章節建模、獨立狀態變體與環境音場……
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
       {gameState.phase === 'title' && (
         <TitleOverlay
           onStart={startGame}
           onOpenCampaignMap={() => handleOpenNotebook('map')}
           hasSavedProgress={hasSavedProgress}
           onContinueSaved={continueSavedGame}
+          bgmEnabled={settings.bgmEnabled}
+          sfxEnabled={settings.sfxEnabled}
+          onToggleBgm={toggleBgm}
+          onToggleSfx={toggleSfx}
         />
       )}
 
@@ -417,12 +575,16 @@ export default function App() {
         <GameHud
           state={gameState}
           hoverTarget={hoverTarget}
-          muted={muted}
+          settings={settings}
+          activeHint={activeHint}
           dangerInfo={dangerInfo}
           dockCollapsed={dockCollapsed}
           isInspecting={inspectView !== null}
           onToggleDock={() => setDockCollapsed((v) => !v)}
-          onToggleMute={toggleMute}
+          onToggleBgm={toggleBgm}
+          onToggleSfx={toggleSfx}
+          onRequestHint={handleRequestHint}
+          onDismissHint={() => setActiveHint(null)}
           onToggleFlashlight={toggleFlashlight}
           onOpenNotebook={handleOpenNotebook}
           onPause={() =>
@@ -450,30 +612,39 @@ export default function App() {
         />
       )}
 
-      {gameState.phase === 'playing' && inspectView && (
-        <InspectOverlay
-          inspectView={inspectView}
-          onExitInspect={handleExitInspect}
-        />
-      )}
+      <Suspense fallback={null}>
+        {gameState.phase === 'playing' && inspectView && (
+          <InspectOverlay
+            inspectView={inspectView}
+            onExitInspect={handleExitInspect}
+            onZoom={handleInspectZoom}
+          />
+        )}
 
-      <InspectModal
-        modal={gameState.activeModal}
-        state={gameState}
-        onClose={() => setGameState((prev) => ({ ...prev, activeModal: null }))}
-        onSubmitCode={handleSubmitCode}
-        onSubmitCampaignCode={handleSubmitCampaignCode}
-        onJumpRoom={handleJumpRoom}
-      />
+        {gameState.activeModal && (
+          <InspectModal
+            modal={gameState.activeModal}
+            state={gameState}
+            onClose={() => setGameState((prev) => ({ ...prev, activeModal: null }))}
+            onSubmitCode={handleSubmitCode}
+            onSubmitCampaignCode={handleSubmitCampaignCode}
+            onJumpRoom={handleJumpRoom}
+          />
+        )}
 
-      <StatusModal
-        state={gameState}
-        onResume={() => setGameState((prev) => ({ ...prev, phase: 'playing' }))}
-        onRestart={restartGame}
-        onReturnTitle={returnTitle}
-        onContinueNextLevel={handleContinueNextLevel}
-        onOpenCampaignMap={() => handleOpenNotebook('map')}
-      />
+        {(gameState.phase === 'paused' || gameState.phase === 'gameover') && (
+          <StatusModal
+            state={gameState}
+            settings={settings}
+            onUpdateSettings={updateSettings}
+            onResume={() => setGameState((prev) => ({ ...prev, phase: 'playing' }))}
+            onRestart={restartGame}
+            onReturnTitle={returnTitle}
+            onContinueNextLevel={handleContinueNextLevel}
+            onOpenCampaignMap={() => handleOpenNotebook('map')}
+          />
+        )}
+      </Suspense>
     </main>
   );
 }

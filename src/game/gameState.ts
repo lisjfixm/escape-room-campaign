@@ -86,6 +86,8 @@ export function createInitialState(autostart = false): GameState {
     campaignItems: [],
     selectedCampaignItem: null,
     campaignClues: [],
+    ambientItems: [],
+    openedNiches: [],
     collectibles: [],
     placedCollectibles: [],
     clearedLevels: [],

@@ -59,6 +59,7 @@ import {
   registerInteractable,
 } from '../roomHelpers';
 import { BuiltRoom, InteractableTarget } from './types';
+import { enrichRoomWithV7Density } from '../v7RoomEnricher';
 
 function hashSeed(str: string): number {
   let h = 2166136261 >>> 0;
@@ -988,6 +989,21 @@ export function buildCampaignRoom(
   }
 
   // ---------------------------------------------------------------------------
+  // 7.5. V7 Density & Independent State Variant Enrichment (niches, ambient pickups, clues, 3-variant props)
+  // ---------------------------------------------------------------------------
+  const roomBounds = { minX: -W / 2, maxX: W / 2, minZ: -D / 2, maxZ: D / 2 };
+  const v7Enrichment = enrichRoomWithV7Density({
+    roomId,
+    group,
+    bounds: roomBounds,
+    interactables,
+    extraMats,
+    mats,
+    isSoftwareGl,
+    isBespokeRoom: false,
+  });
+
+  // ---------------------------------------------------------------------------
   // 8. State Sync & Smooth Real-Time Animations
   // ---------------------------------------------------------------------------
   let mechActive = false;
@@ -1034,9 +1050,10 @@ export function buildCampaignRoom(
       const isOpen = mechOk && itemOk && archiveOk;
       d.rig.latchMesh.position.x = isOpen ? 0.78 : 0.87;
     });
+    v7Enrichment.applyState(state);
   };
 
-  const update = (dt: number, elapsed: number, state: GameState) => {
+  const update = (dt: number, elapsed: number, state: GameState, playerPos: THREE.Vector3) => {
     const k = 1 - Math.exp(-7 * dt);
 
     // 1. Hanging lamp sway & volumetric shimmer
@@ -1137,6 +1154,7 @@ export function buildCampaignRoom(
     if (searchlightPivot) {
       searchlightPivot.rotation.y = Math.sin(elapsed * 0.55) * 0.72;
     }
+    v7Enrichment.update(dt, elapsed, state, playerPos);
 
     return { inDanger: false, dangerLabel: '' };
   };
@@ -1152,7 +1170,7 @@ export function buildCampaignRoom(
   return {
     roomId,
     group,
-    bounds: { minX: -W / 2, maxX: W / 2, minZ: -D / 2, maxZ: D / 2 },
+    bounds: roomBounds,
     colliders,
     interactables,
     portals,

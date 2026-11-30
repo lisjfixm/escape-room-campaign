@@ -34,6 +34,28 @@ export default defineConfig(() => {
         '@': path.resolve(__dirname, '.'),
       },
     },
+    build: {
+      chunkSizeWarningLimit: 700,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('node_modules/three')) {
+              return 'three-vendor';
+            }
+            if (id.includes('node_modules/react')) {
+              return 'react-vendor';
+            }
+            if (id.includes('/src/engine/rooms/campaignRoomBuilder') || id.includes('/src/engine/v7RoomEnricher') || id.includes('/src/engine/stateVariants') || id.includes('/src/engine/campaignProps') || id.includes('/src/engine/propKit')) {
+              return 'campaign-geometry';
+            }
+            if (id.includes('/src/game/v7Reinforcement') || id.includes('/src/game/campaignData')) {
+              return 'campaign-data';
+            }
+            return undefined;
+          },
+        },
+      },
+    },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.

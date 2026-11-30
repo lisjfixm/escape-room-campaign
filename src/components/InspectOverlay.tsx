@@ -1,24 +1,65 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { InspectViewState } from '../engine/PrisonEngine';
+import { ZoomInIcon, ZoomOutIcon } from './Icons';
 
 interface InspectOverlayProps {
   inspectView: InspectViewState;
   onExitInspect: () => void;
+  onZoom?: (deltaFov: number) => void;
 }
 
 export const InspectOverlay: React.FC<InspectOverlayProps> = ({
   inspectView,
   onExitInspect,
+  onZoom,
 }) => {
   const { mode, spec } = inspectView;
   const isLeaving = mode === 'exiting';
+  const pinchDistRef = useRef<number | null>(null);
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      pinchDistRef.current = Math.hypot(dx, dy);
+    }
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length === 2 && pinchDistRef.current !== null && onZoom) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const nextDist = Math.hypot(dx, dy);
+      const diff = nextDist - pinchDistRef.current;
+      if (Math.abs(diff) > 3) {
+        // Pinch out -> zoom in (smaller FOV); pinch in -> zoom out (larger FOV)
+        onZoom(-diff * 0.08);
+        pinchDistRef.current = nextDist;
+      }
+    }
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length < 2) {
+      pinchDistRef.current = null;
+    }
+  };
+
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (!onZoom) return;
+    onZoom(e.deltaY > 0 ? 3 : -3);
+  };
 
   return (
     <div
       data-testid="inspect-overlay"
       data-inspect-id={spec.id}
       data-inspect-mode={mode}
-      className={`fixed inset-0 z-20 pointer-events-none select-none transition-opacity duration-300 ${
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      onWheel={handleWheel}
+      className={`fixed inset-0 z-20 pointer-events-auto select-none touch-none transition-opacity duration-300 ${
         isLeaving ? 'opacity-0' : 'opacity-100'
       }`}
     >
@@ -31,6 +72,42 @@ export const InspectOverlay: React.FC<InspectOverlayProps> = ({
             'radial-gradient(ellipse at center, transparent 54%, rgba(6, 9, 8, 0.76) 100%)',
         }}
       />
+
+      {/* Top-Left Zoom Controls (touch-friendly >=44px + wheel/pinch support) */}
+      {onZoom && (
+        <div className="fixed top-3.5 left-3.5 sm:top-5 sm:left-6 flex items-center gap-2 pointer-events-auto">
+          <button
+            type="button"
+            aria-label="放大檢視"
+            title="放大檢視（滾輪或雙指縮放）"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              e.currentTarget.blur();
+              onZoom(-5);
+            }}
+            className="min-w-[44px] min-h-[44px] px-3 flex items-center justify-center gap-1.5 bg-[#141816]/94 hover:bg-[#242c28] border border-[#565e59] text-[#ebe5d6] text-xs cursor-pointer shadow-lg transition-colors"
+          >
+            <ZoomInIcon />
+            <span className="hidden sm:inline">放大</span>
+          </button>
+          <button
+            type="button"
+            aria-label="縮小檢視"
+            title="縮小檢視"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              e.currentTarget.blur();
+              onZoom(5);
+            }}
+            className="min-w-[44px] min-h-[44px] px-3 flex items-center justify-center gap-1.5 bg-[#141816]/94 hover:bg-[#242c28] border border-[#565e59] text-[#ebe5d6] text-xs cursor-pointer shadow-lg transition-colors"
+          >
+            <ZoomOutIcon />
+            <span className="hidden sm:inline">縮小</span>
+          </button>
+        </div>
+      )}
 
       {/* Top-Right Prominent Return Button (Mobile & Desktop touch-friendly >=44px) */}
       <div className="fixed top-3.5 right-3.5 sm:top-5 sm:right-6 pointer-events-auto">

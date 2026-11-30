@@ -240,7 +240,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
                   e.currentTarget.blur();
                   onInspectCenter();
                 }}
-                className="h-[42px] px-3 flex items-center gap-1.5 bg-[#19201d]/92 active:bg-[#2a3530] border border-[#8e7448] text-[#e8dcc4] text-xs font-medium tracking-wider touch-none cursor-pointer shadow-md"
+                className="min-h-[44px] min-w-[44px] px-3.5 flex items-center gap-1.5 bg-[#19201d]/92 active:bg-[#2a3530] border border-[#8e7448] text-[#e8dcc4] text-xs font-medium tracking-wider touch-none cursor-pointer shadow-md"
               >
                 <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0 text-[#d8b06c]" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
                   <circle cx="11" cy="11" r="7" />
