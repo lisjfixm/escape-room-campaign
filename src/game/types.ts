@@ -194,7 +194,8 @@ export type ActiveModal =
   | { type: 'campaign_clue'; clueId: string }
   | { type: 'keypad'; target: 'key_locker' | 'gate_keypad' }
   | { type: 'campaign_keypad'; roomId: RoomId; title: string; hint: string; expectedCode: string }
-  | { type: 'notebook'; tab?: 'map' | 'clues' | 'collectibles' };
+  | { type: 'notebook'; tab?: 'map' | 'clues' | 'collectibles' }
+  | { type: 'chapters'; initialLevel?: LevelId };
 
 export interface GameState {
   phase: GamePhase;

@@ -30,9 +30,11 @@ import {
   createWallClock,
   createWallSwitchConduit,
   createWallVentGrille,
+  getRetroCrtBaseOffset,
 } from '../propKit';
 import { createVolumetricCone } from '../fxKit';
 import { BuiltRoom, InteractableTarget } from './types';
+import { cardinalOutwardNormal } from '../../game/roomConnection';
 import { GameState } from '../../game/types';
 
 /**
@@ -78,6 +80,15 @@ export function buildRoom03Guard(
   ceilPipe.rotation.z = Math.PI / 2;
   ceilPipe.position.set(0, H - 0.18, -1.62);
   group.add(ceilPipe);
+  for (const hx of [-1.25, 1.25]) {
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.18, 6), mats.darkIron);
+    rod.position.set(hx, H - 0.1, -1.62);
+    group.add(rod);
+    const clamp = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.006, 6, 10), mats.rustedIron);
+    clamp.rotation.y = Math.PI / 2;
+    clamp.position.set(hx, H - 0.18, -1.62);
+    group.add(clamp);
+  }
 
   // Unpowered overhead fluorescent housing (dark tube)
   const fixture = createFluorescentFixture(mats, 1.35, 0x000000, 0.0);
@@ -113,6 +124,39 @@ export function buildRoom03Guard(
   guardPoster.rotation.y = -Math.PI / 2;
   guardPoster.position.set(W / 2 - 0.015, 1.62, 0.65);
   group.add(guardPoster);
+
+  // Framed 1984 Brass-Trimmed Shift Schedule & Patrol Memo Board on clear South-East wall
+  const shiftBoard = new THREE.Group();
+  shiftBoard.name = 'static_guard_shift_board';
+  shiftBoard.position.set(0.72, 1.54, D / 2 - 0.025);
+  shiftBoard.rotation.y = Math.PI;
+  shiftBoard.add(new THREE.Mesh(createBeveledPanel(0.92, 0.64, 0.036, 0.012, 0.005), mats.darkWood));
+  const shiftCork = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.56, 0.014), mats.cardboard);
+  shiftCork.position.z = 0.016;
+  shiftBoard.add(shiftCork);
+  for (const [cx, cy] of [[-0.43, 0.29], [0.43, 0.29], [-0.43, -0.29], [0.43, -0.29]]) {
+    const cornerBrass = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.055, 0.042), mats.agedBrass);
+    cornerBrass.position.set(cx, cy, 0.002);
+    shiftBoard.add(cornerBrass);
+  }
+  const memoA = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.4), mats.dutyRoster);
+  memoA.position.set(-0.2, 0.01, 0.026);
+  memoA.rotation.z = 0.03;
+  shiftBoard.add(memoA);
+  const memoB = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.2), mats.oldPaper);
+  memoB.position.set(0.2, 0.1, 0.026);
+  memoB.rotation.z = -0.05;
+  shiftBoard.add(memoB);
+  const memoC = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.18), mats.deskPapers);
+  memoC.position.set(0.18, -0.13, 0.026);
+  memoC.rotation.z = 0.04;
+  shiftBoard.add(memoC);
+  for (const [tx, ty] of [[-0.2, 0.18], [0.2, 0.18], [0.18, -0.06]]) {
+    const tack = new THREE.Mesh(new THREE.SphereGeometry(0.01, 8, 6), mats.redIron);
+    tack.position.set(tx, ty, 0.03);
+    shiftBoard.add(tack);
+  }
+  group.add(shiftBoard);
 
   // Hand-drawn prison escape map fragment pinned to North wall (right of monitor rack)
   const wallMapGroup = new THREE.Group();
@@ -203,25 +247,27 @@ export function buildRoom03Guard(
   rackBack.position.z = -0.1;
   monGroup.add(rackBack);
 
-  // Primary interactive retro tapered CRT monitor + secondary CRT
-  const crt1 = createRetroCRT(mats, mats.monitorCorridor, 0.66, 0.52, 0.38);
-  crt1.group.position.set(-0.28, 0.03, 0.08);
+  // Primary interactive retro tapered CRT monitor + secondary CRT grounded flush on consoleShelf (top y = -0.30)
+  const crt1H = 0.38;
+  const crt1 = createRetroCRT(mats, mats.monitorCorridor, 0.46, crt1H, 0.34);
+  crt1.group.position.set(-0.26, -0.3 + getRetroCrtBaseOffset(crt1H), 0.08);
   monGroup.add(crt1.group);
   const screenMesh = crt1.screenMesh;
   screenMesh.name = 'interactable_monitor_screen';
   const monitorInspectSpec = {
     id: 'inspect_monitor',
     label: '監視器螢幕特寫',
-    target: [-1.03, 1.51, -1.76] as [number, number, number],
-    cameraPos: [-1.03, 1.51, -1.16] as [number, number, number],
-    fov: 46,
+    target: [-1.01, 1.39, -1.76] as [number, number, number],
+    cameraPos: [-1.01, 1.42, -1.2] as [number, number, number],
+    fov: 44,
     caption: '黑白陰極射線管監視螢幕，可切換走廊與放風場即時畫面。',
   };
   registerInteractable(interactables, screenMesh, 'monitor', '切換監視器畫面（走廊／放風場）', monitorInspectSpec);
   registerInteractable(interactables, crt1.shellMesh, 'monitor', '監視器螢幕', monitorInspectSpec);
 
-  const crt2 = createRetroCRT(mats, mats.monitorCorridor, 0.52, 0.42, 0.34);
-  crt2.group.position.set(0.36, -0.02, 0.06);
+  const crt2H = 0.32;
+  const crt2 = createRetroCRT(mats, mats.monitorCorridor, 0.38, crt2H, 0.3);
+  crt2.group.position.set(0.28, -0.3 + getRetroCrtBaseOffset(crt2H), 0.06);
   monGroup.add(crt2.group);
 
   // Under-monitor steel control console deck with switches, VHS stack & coax cables
@@ -334,10 +380,23 @@ export function buildRoom03Guard(
     new THREE.Vector2(0.145, -0.085),
     new THREE.Vector2(0.152, -0.098),
   ];
-  const lampShade = new THREE.Mesh(new THREE.LatheGeometry(shadeProfile, 18), mats.cabinetIron);
+  const emeraldShadeMat = new THREE.MeshStandardMaterial({
+    color: 0x1b543c,
+    roughness: 0.24,
+    metalness: 0.18,
+    emissive: new THREE.Color(0x0d3623),
+    emissiveIntensity: 0.55,
+  });
+  extraMats.push(emeraldShadeMat);
+  const lampShade = new THREE.Mesh(new THREE.LatheGeometry(shadeProfile, 18), emeraldShadeMat);
   lampShade.position.set(-0.46, 1.2, -0.18);
   lampShade.rotation.z = -0.35;
   deskGroup.add(lampShade);
+  const shadeCollar = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.008, 6, 14), mats.agedBrass);
+  shadeCollar.rotation.x = Math.PI / 2;
+  shadeCollar.position.set(-0.475, 1.24, -0.18);
+  shadeCollar.rotation.y = -0.35;
+  deskGroup.add(shadeCollar);
   const warmBulbMat = new THREE.MeshStandardMaterial({
     color: 0xffe4aa,
     emissive: new THREE.Color(0xffb85c),
@@ -903,6 +962,7 @@ export function buildRoom03Guard(
   let backDoorAngle = 0;
   let targetBackDoorAngle = 0;
   let alarmActive = false;
+  let initializedState = false;
 
   const fanRotor = deskFan.userData.fanRotor as THREE.Group | undefined;
   const fanHead = deskFan.userData.oscillateHead as THREE.Group | undefined;
@@ -930,8 +990,20 @@ export function buildRoom03Guard(
     masterKeyMesh.visible = o.key_locker === 'open' && o.master_key === 'inplace';
     breakerMapMesh.visible = o.key_locker === 'open' && o.breaker_map === 'inplace';
 
-    targetBackDoorAngle = o.back_door === 'open' ? Math.PI * 0.5 : 0;
+    targetBackDoorAngle = o.back_door === 'open' ? Math.PI * 0.52 : 0;
     backDoorRig.latchMesh.position.x = o.back_door === 'open' ? 0.78 : 0.87;
+
+    if (!initializedState || state.phase === 'title') {
+      if (state.phase !== 'title') initializedState = true;
+      backDoorAngle = targetBackDoorAngle;
+      backDoorRig.doorPivot.rotation.y = backDoorAngle;
+      lockerAngle = targetLockerAngle;
+      lockerDoorPivot.rotation.y = lockerAngle;
+      fileDrawerX = targetFileDrawerX;
+      fileDrawer.position.x = fileDrawerX;
+      hiddenDrawerZ = targetHiddenDrawerZ;
+      hiddenDrawer.position.z = hiddenDrawerZ;
+    }
   };
 
   const update = (dt: number, elapsed: number) => {
@@ -1018,6 +1090,41 @@ export function buildRoom03Guard(
         label: '前往放風場・圍牆邊',
       },
     ],
+    openings: [
+      {
+        portalId: 'door_guard_entry',
+        targetRoom: 'room_02_corridor',
+        targetPortalId: 'door_to_guard',
+        side: 'south',
+        anchorX: entryDoorX,
+        anchorZ: D / 2,
+        ...cardinalOutwardNormal('south'),
+        width: 0.9,
+        height: 2.1,
+        wallThickness: wallT,
+        isOpen: (s) => s.objects.end_gate === 'open',
+      },
+      {
+        portalId: 'door_to_yard',
+        targetRoom: 'room_04_yard',
+        targetPortalId: 'door_yard_entry',
+        side: 'north',
+        anchorX: backDoorX,
+        anchorZ: -D / 2,
+        ...cardinalOutwardNormal('north'),
+        width: 0.9,
+        height: 2.1,
+        wallThickness: wallT,
+        isOpen: (s) => s.objects.back_door === 'open',
+      },
+    ],
+    setNeighborMode: (isNeighbor, sharedPortalId) => {
+      entryDoorRig.root.visible = !(isNeighbor && sharedPortalId === 'door_guard_entry');
+      backDoorRig.root.visible = !(isNeighbor && sharedPortalId === 'door_to_yard');
+      if (!isSoftwareGl) {
+        deskLampLight.castShadow = !isNeighbor;
+      }
+    },
     backgroundColor: 0x090a09,
     fogColor: 0x0c0d0c,
     fogDensity: 0.072,

@@ -1,6 +1,8 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { InspectViewState } from '../engine/PrisonEngine';
-import { ZoomInIcon, ZoomOutIcon } from './Icons';
+import { useI18n } from '../game/i18nContext';
+import { BackArrowIcon, CheckSealIcon, ZoomInIcon, ZoomOutIcon } from './Icons';
+import { BrassRule, CornerBrackets, KeyCap, ViewfinderFrame } from './UiOrnament';
 
 interface InspectOverlayProps {
   inspectView: InspectViewState;
@@ -13,6 +15,7 @@ export const InspectOverlay: React.FC<InspectOverlayProps> = ({
   onExitInspect,
   onZoom,
 }) => {
+  const { t, localizeText } = useI18n();
   const { mode, spec } = inspectView;
   const isLeaving = mode === 'exiting';
   const pinchDistRef = useRef<number | null>(null);
@@ -32,7 +35,6 @@ export const InspectOverlay: React.FC<InspectOverlayProps> = ({
       const nextDist = Math.hypot(dx, dy);
       const diff = nextDist - pinchDistRef.current;
       if (Math.abs(diff) > 3) {
-        // Pinch out -> zoom in (smaller FOV); pinch in -> zoom out (larger FOV)
         onZoom(-diff * 0.08);
         pinchDistRef.current = nextDist;
       }
@@ -50,8 +52,26 @@ export const InspectOverlay: React.FC<InspectOverlayProps> = ({
     onZoom(e.deltaY > 0 ? 3 : -3);
   };
 
+  useEffect(() => {
+    if (!onZoom) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') {
+        e.preventDefault();
+        onZoom(-4);
+      } else if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') {
+        e.preventDefault();
+        onZoom(4);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onZoom]);
+
   return (
     <div
+      role="region"
+      aria-label={localizeText(spec.label)}
       data-testid="inspect-overlay"
       data-inspect-id={spec.id}
       data-inspect-mode={mode}
@@ -69,107 +89,94 @@ export const InspectOverlay: React.FC<InspectOverlayProps> = ({
         className="fixed inset-0 pointer-events-none"
         style={{
           background:
-            'radial-gradient(ellipse at center, transparent 54%, rgba(6, 9, 8, 0.76) 100%)',
+            'radial-gradient(ellipse at center, transparent 56%, rgba(6, 9, 8, 0.78) 100%)',
         }}
       />
 
-      {/* Top-Left Zoom Controls (touch-friendly >=44px + wheel/pinch support) */}
+      {/* Precision Optical Loupe Corner Registration Sightlines */}
+      <ViewfinderFrame insetClass="inset-3 sm:inset-5" color="rgba(214, 178, 108, 0.45)" />
+
+      {/* Top-Left Machined Zoom Controls */}
       {onZoom && (
-        <div className="fixed top-3.5 left-3.5 sm:top-5 sm:left-6 flex items-center gap-2 pointer-events-auto">
+        <div className="fixed top-4 left-4 sm:top-6 sm:left-7 flex items-center archival-plate divide-x divide-[#323834] pointer-events-auto">
           <button
             type="button"
-            aria-label="放大檢視"
-            title="放大檢視（滾輪或雙指縮放）"
+            aria-label={t('inspect.zoomInAria')}
+            title={t('inspect.zoomInTitle')}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
               e.currentTarget.blur();
               onZoom(-5);
             }}
-            className="min-w-[44px] min-h-[44px] px-3 flex items-center justify-center gap-1.5 bg-[#141816]/94 hover:bg-[#242c28] border border-[#565e59] text-[#ebe5d6] text-xs cursor-pointer shadow-lg transition-colors"
+            className="min-w-[44px] min-h-[44px] px-3.5 flex items-center justify-center gap-1.5 hover:bg-[#242c28] text-[#efe8d8] text-xs cursor-pointer transition-colors"
           >
-            <ZoomInIcon />
-            <span className="hidden sm:inline">放大</span>
+            <ZoomInIcon className="w-4 h-4 text-[#dfc07a]" />
+            <span className="hidden sm:inline">{t('inspect.zoomIn')}</span>
           </button>
           <button
             type="button"
-            aria-label="縮小檢視"
-            title="縮小檢視"
+            aria-label={t('inspect.zoomOutAria')}
+            title={t('inspect.zoomOutTitle')}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
               e.currentTarget.blur();
               onZoom(5);
             }}
-            className="min-w-[44px] min-h-[44px] px-3 flex items-center justify-center gap-1.5 bg-[#141816]/94 hover:bg-[#242c28] border border-[#565e59] text-[#ebe5d6] text-xs cursor-pointer shadow-lg transition-colors"
+            className="min-w-[44px] min-h-[44px] px-3.5 flex items-center justify-center gap-1.5 hover:bg-[#242c28] text-[#efe8d8] text-xs cursor-pointer transition-colors"
           >
-            <ZoomOutIcon />
-            <span className="hidden sm:inline">縮小</span>
+            <ZoomOutIcon className="w-4 h-4 text-[#dfc07a]" />
+            <span className="hidden sm:inline">{t('inspect.zoomOut')}</span>
           </button>
         </div>
       )}
 
-      {/* Top-Right Prominent Return Button (Mobile & Desktop touch-friendly >=44px) */}
-      <div className="fixed top-3.5 right-3.5 sm:top-5 sm:right-6 pointer-events-auto">
+      {/* Top-Right Prominent Brass-Framed Return Button */}
+      <div className="fixed top-4 right-4 sm:top-6 sm:right-7 pointer-events-auto">
         <button
           type="button"
           data-testid="inspect-return-btn"
-          aria-label="返回原視角"
+          aria-label={t('inspect.returnAria')}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
             e.currentTarget.blur();
             onExitInspect();
           }}
-          className="min-h-[44px] px-4 sm:px-5 flex items-center gap-2 bg-[#141816]/94 hover:bg-[#242c28] active:bg-[#2f3a34] border border-[#b69259] text-[#f2ead8] text-sm font-medium tracking-wider cursor-pointer shadow-lg transition-colors"
+          className="relative min-h-[44px] px-4 sm:px-5 flex items-center gap-2.5 archival-plate-brass hover:brightness-110 active:translate-y-[1px] text-[#f5eedc] text-sm font-medium tracking-cta cursor-pointer transition-all"
         >
-          <svg
-            viewBox="0 0 24 24"
-            className="w-4 h-4 shrink-0 text-[#d9b270]"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M19 12H5" />
-            <path d="M12 19l-7-7 7-7" />
-          </svg>
-          <span>返回</span>
-          <span className="hidden sm:inline font-mono-tabular text-[11px] text-[#a79c84] ml-0.5">
-            [ESC]
+          <CornerBrackets size={7} color="#e5be72" inset={2} />
+          <BackArrowIcon className="w-4 h-4 shrink-0 text-[#e0b86e]" />
+          <span>{t('inspect.returnBtn')}</span>
+          <span className="hidden sm:inline-flex">
+            <KeyCap>ESC</KeyCap>
           </span>
         </button>
       </div>
 
-      {/* Unobtrusive Bottom Caption Strip (never blocks the inspected object) */}
-      <div className="fixed bottom-4 sm:bottom-5 left-1/2 -translate-x-1/2 w-[min(640px,calc(100vw-28px))] flex justify-center pointer-events-none">
-        <div className="bg-[#111513]/92 border border-[#444a45] px-4 py-2.5 text-center shadow-lg">
+      {/* Unobtrusive Bottom Museum Specimen Caption Plaque */}
+      <div className="fixed bottom-4 sm:bottom-6 left-1/2 -translate-x-1/2 w-[min(650px,calc(100vw-32px))] flex justify-center pointer-events-none">
+        <div className="relative archival-plate px-5 py-3 text-center w-full max-w-xl">
+          <CornerBrackets size={8} color="#b89254" inset={2} />
           <div className="flex items-center justify-center gap-2.5 flex-wrap">
-            <span className="font-display-serif text-sm font-semibold text-[#ede6d6] tracking-wider">
-              {spec.label}
+            <span className="font-display-serif text-sm sm:text-[15px] font-semibold text-[#f4eee0]">
+              {localizeText(spec.label)}
             </span>
             {spec.recordClueId && (
-              <span className="inline-flex items-center gap-1 text-[11px] text-[#d6ad67] border-l border-[#3e4540] pl-2.5">
-                <svg
-                  viewBox="0 0 16 16"
-                  className="w-3.5 h-3.5 shrink-0"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  aria-hidden="true"
-                >
-                  <path d="M3 8.5l3.2 3.2L13 4.8" />
-                </svg>
-                <span>已記錄至線索筆記</span>
+              <span className="inline-flex items-center gap-1.5 text-[11px] text-[#e0b86c] border-l border-[#424943] pl-2.5">
+                <CheckSealIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>{t('inspect.recordedBadge')}</span>
               </span>
             )}
           </div>
           {spec.caption && (
-            <p className="mt-1 text-xs text-[#c7c2b4] leading-relaxed">
-              {spec.caption}
-            </p>
+            <>
+              <BrassRule compact className="my-1.5 max-w-[160px] mx-auto" />
+              <p className="text-xs text-[#d4cec0] prose-archival">
+                {localizeText(spec.caption)}
+              </p>
+            </>
           )}
         </div>
       </div>

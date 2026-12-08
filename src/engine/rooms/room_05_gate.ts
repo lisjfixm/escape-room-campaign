@@ -26,12 +26,21 @@ import {
   createRotaryPhone,
   createSlattedCrate,
   createSpokedGearGeo,
+  createTrafficCone,
   createVintageDeskFan,
   createWallClock,
   createWallVentGrille,
+  getRetroCrtBaseOffset,
 } from '../propKit';
 import { createVolumetricCone, createWaterDripSystem } from '../fxKit';
+import {
+  createDeadTownTree,
+  createHorizonRidgeRing,
+  createNightSkyDome,
+  createStreetLampPost,
+} from '../outdoorKit';
 import { BuiltRoom, InteractableTarget } from './types';
+import { cardinalOutwardNormal } from '../../game/roomConnection';
 import { GameState } from '../../game/types';
 
 /**
@@ -178,24 +187,98 @@ export function buildRoom05Gate(
   winCounter.position.set(-0.58, 1.06, -D / 2 - 0.02);
   group.add(winCounter);
 
-  // --- Exterior Overcast Apron + Safety Bollards & Traffic Cones Beyond North Gate ---
-  const outerApron = new THREE.Mesh(new THREE.PlaneGeometry(14, 10), mats.yardConcrete);
-  outerApron.rotation.x = -Math.PI / 2;
-  outerApron.position.set(0, -0.01, -D / 2 - 5.0);
-  group.add(outerApron);
+  // --- Rich Exterior Prison Exit Roadway Vista Beyond North Observation Window & Gate ---
+  const gateExteriorGroup = new THREE.Group();
+  gateExteriorGroup.name = 'static_gate_exterior_world';
 
-  // Exterior heavy concrete gate pillars + yellow-black wheel bollards + safety cones
-  for (const bx of [-2.4, 2.4]) {
-    const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.85, 10), mats.safetyYellow);
-    bollard.position.set(bx, 0.425, -D / 2 - 1.9);
-    group.add(bollard);
+  gateExteriorGroup.add(createNightSkyDome(extraMats, 'prison'));
+  gateExteriorGroup.add(createHorizonRidgeRing(extraMats, 42, 6.6, 59));
+
+  // Wide exterior concrete/asphalt escape apron & exit road stretching north under the moon
+  const outerApron = new THREE.Mesh(new THREE.PlaneGeometry(36, 32), mats.asphalt);
+  outerApron.rotation.x = -Math.PI / 2;
+  outerApron.position.set(0, -0.05, -D / 2 - 14.0);
+  gateExteriorGroup.add(outerApron);
+
+  // Dashed yellow escape road centerline & flanking concrete curbs
+  for (let rz = -D / 2 - 3.6; rz >= -D / 2 - 19.0; rz -= 2.2) {
+    const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 1.05), mats.safetyYellow);
+    dash.rotation.x = -Math.PI / 2;
+    dash.position.set(0.15, -0.038, rz);
+    gateExteriorGroup.add(dash);
   }
-  const cone1 = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.46, 10), mats.redIron);
-  cone1.position.set(-1.9, 0.23, -D / 2 - 2.3);
-  group.add(cone1);
-  const cone2 = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.46, 10), mats.redIron);
-  cone2.position.set(-1.6, 0.23, -D / 2 - 2.6);
-  group.add(cone2);
+  for (const cx of [-3.4, 3.6]) {
+    const curb = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 24), mats.concreteTrim);
+    curb.position.set(cx, 0.02, -D / 2 - 12.5);
+    gateExteriorGroup.add(curb);
+  }
+
+  // Heavy Concrete Prison Main Gate Pillars + Overhead Steel Gate Arch Sign Frame
+  for (const px of [-3.35, 3.55]) {
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(0.72, 3.85, 0.72), mats.blockWall);
+    pier.position.set(px, 1.925, -D / 2 - 3.2);
+    gateExteriorGroup.add(pier);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.16, 0.86), mats.concreteTrim);
+    cap.position.set(px, 3.92, -D / 2 - 3.2);
+    gateExteriorGroup.add(cap);
+  }
+  const archBeam = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.36, 0.36), mats.rustedIron);
+  archBeam.position.set(0.1, 3.72, -D / 2 - 3.2);
+  gateExteriorGroup.add(archBeam);
+  const archPlaque = createEnamelPlaque(mats, extraMats, '黑石監獄・北總門', 'BLACKSTONE PENITENTIARY', 2.4, 0.56, 'dark');
+  archPlaque.position.set(0.1, 3.72, -D / 2 - 2.98);
+  gateExteriorGroup.add(archPlaque);
+
+  // Flanking outer perimeter retaining walls & wire fences stretching left/right from gate piers
+  for (const side of [-1, 1]) {
+    const wingWall = new THREE.Mesh(new THREE.BoxGeometry(14, 1.35, 0.3), mats.blockWall);
+    wingWall.position.set(side * 10.6, 0.675, -D / 2 - 3.2);
+    gateExteriorGroup.add(wingWall);
+    const wingFence = new THREE.Mesh(new THREE.PlaneGeometry(14, 2.0), mats.fenceWire);
+    wingFence.position.set(side * 10.6, 2.35, -D / 2 - 3.2);
+    gateExteriorGroup.add(wingFence);
+  }
+
+  // Exterior sodium streetlamp illuminating the exit road + distant second lamp silhouette
+  const extLamp = createStreetLampPost(mats, extraMats, 0xf2c57e, 0xe8b874, true);
+  extLamp.group.position.set(-3.1, 0, -D / 2 - 5.6);
+  extLamp.light.intensity = 18.0;
+  gateExteriorGroup.add(extLamp.group);
+
+  // Boom barrier right-side steel catch-post + striped steel bollards + realistic 0.68m traffic cones
+  const catchPost = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, 0.96, 10), mats.rustedIron);
+  catchPost.position.set(1.55, 0.48, -D / 2 - 1.35);
+  gateExteriorGroup.add(catchPost);
+
+  for (const bx of [-2.45, 2.45]) {
+    const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.095, 0.88, 10), mats.safetyYellow);
+    bollard.position.set(bx, 0.44, -D / 2 - 2.0);
+    gateExteriorGroup.add(bollard);
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.091, 0.091, 0.14, 10), mats.agedRubber);
+    band.position.set(bx, 0.72, -D / 2 - 2.0);
+    gateExteriorGroup.add(band);
+  }
+
+  const cone1 = createTrafficCone(mats, 0.68);
+  cone1.position.set(-2.05, -0.05, -D / 2 - 2.45);
+  gateExteriorGroup.add(cone1);
+  const cone2 = createTrafficCone(mats, 0.68);
+  cone2.position.set(-1.62, -0.05, -D / 2 - 2.82);
+  gateExteriorGroup.add(cone2);
+
+  // Gnarled barren roadside trees outside the prison exit gate
+  for (const [tx, tz, s] of [
+    [-5.8, -D / 2 - 6.8, 17],
+    [6.2, -D / 2 - 7.6, 31],
+    [-4.8, -D / 2 - 13.4, 47],
+    [5.4, -D / 2 - 14.8, 63],
+  ] as [number, number, number][]) {
+    const tree = createDeadTownTree(mats, s);
+    tree.position.set(tx, -0.05, tz);
+    gateExteriorGroup.add(tree);
+  }
+
+  group.add(gateExteriorGroup);
 
   // --- Main Horizontal Sliding Iron Gate (closed / open geometric state) ---
   const gateTrackTop = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.07, 0.1), mats.darkIron);
@@ -354,10 +437,10 @@ export function buildRoom05Gate(
   });
   mechWall.add(slotsGroup);
 
-  // Oxidized Brass Keypad (locked grey / unlocked green texture swap!)
-  const keypadMesh = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.4, 0.06), mats.keypadLocked);
+  // Oxidized Brass Keypad (realistic 22cm x 30cm security keypad, locked grey / unlocked green texture swap!)
+  const keypadMesh = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.3, 0.048), mats.keypadLocked);
   keypadMesh.name = 'interactable_keypad';
-  keypadMesh.position.set(0.32, -0.14, 0.06);
+  keypadMesh.position.set(0.32, -0.14, 0.055);
   mechWall.add(keypadMesh);
   registerInteractable(interactables, keypadMesh, 'keypad', '氧化黃銅密碼盤', {
     id: 'inspect_keypad',
@@ -481,8 +564,9 @@ export function buildRoom05Gate(
   gateFan.rotation.y = 0.2;
   deskGroup.add(gateFan);
 
-  const miniCrt = createRetroCRT(mats, mats.monitorYard, 0.36, 0.28, 0.26);
-  miniCrt.group.position.set(0.32, 0.935, -0.14);
+  const miniCrtH = 0.28;
+  const miniCrt = createRetroCRT(mats, mats.monitorYard, 0.36, miniCrtH, 0.26);
+  miniCrt.group.position.set(0.32, 0.786 + getRetroCrtBaseOffset(miniCrtH), -0.14);
   miniCrt.group.rotation.y = -0.35;
   deskGroup.add(miniCrt.group);
   group.add(deskGroup);
@@ -549,6 +633,7 @@ export function buildRoom05Gate(
   let masterKeyProg = 0;
   let targetMasterKeyProg = 0;
   let gearVelocity = 0;
+  let initializedState = false;
 
   const gateFanRotor = gateFan.userData.fanRotor as THREE.Group | undefined;
   const gateFanHead = gateFan.userData.oscillateHead as THREE.Group | undefined;
@@ -568,6 +653,14 @@ export function buildRoom05Gate(
     isGateOpen = o.main_gate === 'open';
     targetGateSlideX = isGateOpen ? 1.82 : 0.85;
     targetBarrierAngle = o.barrier === 'up' ? Math.PI * 0.44 : 0;
+
+    if (!initializedState || state.phase === 'title') {
+      if (state.phase !== 'title') initializedState = true;
+      gateSlideX = targetGateSlideX;
+      mainGateGroup.position.x = gateSlideX;
+      barrierAngle = targetBarrierAngle;
+      barrierArmPivot.rotation.z = barrierAngle;
+    }
   };
 
   const update = (dt: number, elapsed: number) => {
@@ -656,12 +749,50 @@ export function buildRoom05Gate(
         label: '穿過大門逃離監獄',
       },
     ],
+    openings: [
+      {
+        portalId: 'door_gate_entry',
+        targetRoom: 'room_04_yard',
+        targetPortalId: 'door_yard_exit_back',
+        side: 'south',
+        anchorX: 0,
+        anchorZ: D / 2,
+        ...cardinalOutwardNormal('south'),
+        width: 0.9,
+        height: 2.1,
+        wallThickness: wallT,
+        isOpen: (s) => s.objects.fence === 'cut',
+      },
+      {
+        portalId: 'door_final_escape',
+        targetRoom: 'room_10_well',
+        targetPortalId: 'portal__room_10_well__room_05_gate',
+        side: 'north',
+        anchorX: 0.85,
+        anchorZ: -D / 2,
+        ...cardinalOutwardNormal('north'),
+        width: 0.96,
+        height: 2.1,
+        wallThickness: wallT,
+        extraGap: 3.1,
+        isLevelExit: true,
+        isOpen: (s) => s.objects.main_gate === 'open',
+      },
+    ],
+    setNeighborMode: (isNeighbor, sharedPortalId) => {
+      gateExteriorGroup.visible = !isNeighbor;
+      entryDoor.root.visible = !(isNeighbor && sharedPortalId === 'door_gate_entry');
+      if (!isSoftwareGl) {
+        ceilingLight.castShadow = !isNeighbor;
+      }
+    },
     backgroundColor: 0x0c1114,
     fogColor: 0x0e1418,
     fogDensity: 0.06,
     defaultSpawn: { x: 0.15, z: 0.85, yaw: 0.08 },
     portalSpawns: {
       door_gate_entry: { x: 0.15, z: 0.85, yaw: 0.08 },
+      door_final_escape: { x: 0.85, z: -0.78, yaw: Math.PI },
     },
     applyState,
     update,

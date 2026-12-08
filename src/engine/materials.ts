@@ -74,6 +74,7 @@ export interface MaterialLibrary {
   archiveSlate: THREE.MeshStandardMaterial;
   archiveGold: THREE.MeshStandardMaterial;
   archiveVelvet: THREE.MeshStandardMaterial;
+  refreshTextures: () => void;
   dispose: () => void;
 }
 
@@ -2182,6 +2183,14 @@ export function createMaterialLibrary(
         metalness: 0.02,
       }),
     ),
+    refreshTextures: () => {
+      textures.forEach((t) => {
+        t.needsUpdate = true;
+      });
+      materials.forEach((m) => {
+        m.needsUpdate = true;
+      });
+    },
     dispose: () => {
       textures.forEach((t) => t.dispose());
       materials.forEach((m) => m.dispose());

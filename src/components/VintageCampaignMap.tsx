@@ -2,10 +2,10 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   CAMPAIGN_LEVELS,
   CAMPAIGN_ROOMS,
-  COLLECTIBLES_META,
-  getLevelMeta,
 } from '../game/campaignData';
 import { GameState, LevelId, RoomId } from '../game/types';
+import type { LanguageCode } from '../game/i18n';
+import { useI18n } from '../game/i18nContext';
 import {
   CHAPTER_CARTOUCHES,
   MAP_HEIGHT,
@@ -16,6 +16,8 @@ import {
   VINTAGE_MAP_NODES,
   getChapterProgress,
 } from '../game/vintageMapLayout';
+import { MinusGlyphIcon, PlusGlyphIcon } from './Icons';
+import { CornerBrackets } from './UiOrnament';
 
 interface VintageCampaignMapProps {
   state: GameState;
@@ -30,6 +32,13 @@ interface ViewBoxRect {
 }
 
 const FULL_VIEWBOX: ViewBoxRect = { x: 0, y: 0, w: MAP_WIDTH, h: MAP_HEIGHT };
+
+const CHAPTER_NUMERALS: Record<LanguageCode, Record<LevelId, string>> = {
+  'zh-Hant': { L1: '壹', L2: '貳', L3: '參', L4: '肆', L5: '伍', L6: '陸', HIDDEN: '秘' },
+  'zh-Hans': { L1: '壹', L2: '贰', L3: '参', L4: '肆', L5: '伍', L6: '陆', HIDDEN: '秘' },
+  en: { L1: 'I', L2: 'II', L3: 'III', L4: 'IV', L5: 'V', L6: 'VI', HIDDEN: 'VII' },
+  ja: { L1: '壱', L2: '弐', L3: '参', L4: '肆', L5: '伍', L6: '陸', HIDDEN: '秘' },
+};
 
 function clampViewBox(vb: ViewBoxRect): ViewBoxRect {
   const minW = 360;
@@ -50,10 +59,13 @@ export const VintageCampaignMap: React.FC<VintageCampaignMapProps> = ({
   state,
   onJumpRoom,
 }) => {
+  const { lang, t, levelText, roomText, collectibleText } = useI18n();
+  const isEn = lang === 'en';
   const [viewBox, setViewBox] = useState<ViewBoxRect>(FULL_VIEWBOX);
   const [focusedChapter, setFocusedChapter] = useState<LevelId | 'ALL'>('ALL');
   const [selectedRoom, setSelectedRoom] = useState<RoomId>(state.currentRoom);
   const [hoveredRoom, setHoveredRoom] = useState<RoomId | null>(null);
+  const [focusedRoom, setFocusedRoom] = useState<RoomId | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -71,11 +83,12 @@ export const VintageCampaignMap: React.FC<VintageCampaignMapProps> = ({
     startVB: FULL_VIEWBOX,
   });
 
-  const activePreviewRoom: RoomId = hoveredRoom ?? selectedRoom;
+  const activePreviewRoom: RoomId = hoveredRoom ?? focusedRoom ?? selectedRoom;
   const previewSpec = CAMPAIGN_ROOMS[activePreviewRoom];
-  const previewLevel = getLevelMeta(previewSpec.levelId);
-  const previewRelic = previewSpec.collectibleId
-    ? COLLECTIBLES_META[previewSpec.collectibleId]
+  const previewLevelLoc = levelText(previewSpec.levelId);
+  const previewRoomLoc = roomText(activePreviewRoom);
+  const previewRelicLoc = previewSpec.collectibleId
+    ? collectibleText(previewSpec.collectibleId)
     : null;
   const previewRelicFound = previewSpec.collectibleId
     ? state.collectibles.includes(previewSpec.collectibleId)
@@ -220,87 +233,87 @@ export const VintageCampaignMap: React.FC<VintageCampaignMapProps> = ({
       {/* Top Cartographer Controls: Chapter Focus Segmented Bar + Zoom Controls */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div
-          className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5"
+          className="flex items-center gap-1 overflow-x-auto no-scrollbar archival-well p-1"
           role="toolbar"
-          aria-label="章節視角切換"
+          aria-label={t('map.toolbarAria')}
         >
           <button
             type="button"
+            aria-pressed={focusedChapter === 'ALL'}
             onClick={() => handleFocusChapter('ALL')}
-            className={`px-2.5 py-1.5 text-xs border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`px-2.5 py-1.5 min-h-[44px] sm:min-h-[34px] text-xs border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               focusedChapter === 'ALL'
-                ? 'bg-[#4f3d26] border-[#cfa25a] text-[#faf1de] font-medium'
-                : 'bg-[#1a1d1b] border-[#373c38] text-[#b4afa2] hover:bg-[#242926]'
+                ? 'archival-btn-brass text-[#faf1de] font-medium'
+                : 'border-transparent text-[#b4afa2] hover:bg-[#222825] hover:text-[#e8e2d4]'
             }`}
           >
-            全圖總覽
+            {t('map.overviewBtn')}
           </button>
           {CHAPTER_CARTOUCHES.map((ch) => {
             const active = focusedChapter === ch.levelId;
+            const chLoc = levelText(ch.levelId);
             return (
               <button
                 key={ch.levelId}
                 type="button"
+                aria-pressed={active}
                 onClick={() => handleFocusChapter(ch.levelId)}
-                className={`px-2.5 py-1.5 text-xs border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`px-2.5 py-1.5 min-h-[44px] sm:min-h-[34px] text-xs border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   active
-                    ? 'bg-[#4f3d26] border-[#cfa25a] text-[#faf1de] font-medium'
-                    : 'bg-[#1a1d1b] border-[#373c38] text-[#b4afa2] hover:bg-[#242926]'
+                    ? 'archival-btn-brass text-[#faf1de] font-medium'
+                    : 'border-transparent text-[#b4afa2] hover:bg-[#222825] hover:text-[#e8e2d4]'
                 }`}
               >
-                {ch.roman}・{ch.title}
+                {CHAPTER_NUMERALS[lang][ch.levelId]} · {chLoc.cartoucheTitle}
               </button>
             );
           })}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <span className="font-mono-tabular text-[11px] text-[#9b9587] mr-1">
+          <span className="font-mono-tabular text-[11px] text-[#c4b89c] bg-[#101412] border border-[#3a3c35] px-2 py-1 mr-0.5">
             {zoomPercent}%
           </span>
-          <button
-            type="button"
-            aria-label="放大地圖"
-            title="放大地圖"
-            onClick={() => handleZoom(0.78)}
-            className="w-8 h-8 flex items-center justify-center bg-[#1c201d] hover:bg-[#282e2a] border border-[#444a45] text-[#dfd8c8] cursor-pointer"
-          >
-            <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-              <line x1="8" y1="3" x2="8" y2="13" />
-              <line x1="3" y1="8" x2="13" y2="8" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            aria-label="縮小地圖"
-            title="縮小地圖"
-            onClick={() => handleZoom(1.28)}
-            className="w-8 h-8 flex items-center justify-center bg-[#1c201d] hover:bg-[#282e2a] border border-[#444a45] text-[#dfd8c8] cursor-pointer"
-          >
-            <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-              <line x1="3" y1="8" x2="13" y2="8" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleFocusChapter('ALL')}
-            className="h-8 px-2.5 text-xs bg-[#1c201d] hover:bg-[#282e2a] border border-[#444a45] text-[#d4cebe] cursor-pointer whitespace-nowrap"
-          >
-            重設
-          </button>
+          <div className="inline-flex items-center archival-plate divide-x divide-[#323834]">
+            <button
+              type="button"
+              aria-label={t('map.zoomInAria')}
+              title={t('map.zoomInAria')}
+              onClick={() => handleZoom(0.78)}
+              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:w-8 sm:h-8 flex items-center justify-center hover:bg-[#282e2a] text-[#e5decb] cursor-pointer transition-colors"
+            >
+              <PlusGlyphIcon className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-label={t('map.zoomOutAria')}
+              title={t('map.zoomOutAria')}
+              onClick={() => handleZoom(1.28)}
+              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:w-8 sm:h-8 flex items-center justify-center hover:bg-[#282e2a] text-[#e5decb] cursor-pointer transition-colors"
+            >
+              <MinusGlyphIcon className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleFocusChapter('ALL')}
+              className="min-h-[44px] sm:min-h-0 sm:h-8 px-2.5 text-xs hover:bg-[#282e2a] text-[#dcd6c6] cursor-pointer whitespace-nowrap transition-colors"
+            >
+              {t('map.resetBtn')}
+            </button>
+          </div>
         </div>
       </div>
 
       {/* Main Vintage Parchment Cartographic Canvas */}
-      <div className="relative w-full bg-[#110f0c] border border-[#4f4331] overflow-hidden shadow-inner">
+      <div className="relative w-full bg-[#110f0c] border border-[#5e4d36] overflow-hidden shadow-[inset_0_0_24px_rgba(0,0,0,0.75)]">
         <svg
           ref={svgRef}
           viewBox={`${viewBox.x} ${viewBox.y} ${viewBox.w} ${viewBox.h}`}
-          className={`w-full h-[54dvh] sm:h-[60dvh] min-h-[360px] max-h-[640px] block select-none ${
+          className={`w-full h-[54dvh] sm:h-[60dvh] min-h-[360px] max-h-[640px] block select-none touch-none ${
             isDragging ? 'cursor-grabbing' : 'cursor-grab'
           }`}
           role="img"
-          aria-label="一九八四清河封鎖區復古手繪戰役地圖"
+          aria-label={t('map.svgAria')}
           onWheel={handleWheel}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
@@ -562,14 +575,22 @@ export const VintageCampaignMap: React.FC<VintageCampaignMapProps> = ({
                 x="0"
                 y="0"
                 fill="#44301a"
-                fontSize="13.5"
-                letterSpacing="2.4"
-                fontFamily="'Noto Serif TC', Georgia, serif"
+                fontSize={isEn ? '12.5' : '13.5'}
+                letterSpacing={isEn ? '1.2' : '2.4'}
+                fontFamily="var(--font-serif)"
                 fontWeight="700"
               >
-                一九八四・清河封鎖區全境勘察圖
+                {t('map.chartStamp')}
               </text>
-              <line x1="0" y1="6" x2="246" y2="6" stroke="#6c5030" strokeWidth="1.2" strokeOpacity="0.65" />
+              <line
+                x1="0"
+                y1="6"
+                x2={isEn ? '275' : '246'}
+                y2="6"
+                stroke="#6c5030"
+                strokeWidth="1.2"
+                strokeOpacity="0.65"
+              />
             </g>
 
             {/* Antique Brass Corner Tacks holding parchment to desk */}
@@ -621,28 +642,28 @@ export const VintageCampaignMap: React.FC<VintageCampaignMapProps> = ({
               <polygon points="-44,0 -7,-7 0,0" fill="#4a331c" />
               <polygon points="-44,0 -7,7 0,0" fill="#d9c69e" stroke="#4a331c" strokeWidth="0.9" />
               <circle cx="0" cy="0" r="4.5" fill="#9c3224" stroke="#4a331c" strokeWidth="1" />
-              <text x="0" y="-51" textAnchor="middle" fill="#4a331c" fontSize="12" fontWeight="700" fontFamily="'Noto Serif TC', Georgia, serif">北</text>
-              <text x="0" y="61" textAnchor="middle" fill="#6b5134" fontSize="11" fontFamily="'Noto Serif TC', Georgia, serif">南</text>
-              <text x="54" y="4" textAnchor="start" fill="#6b5134" fontSize="11" fontFamily="'Noto Serif TC', Georgia, serif">東</text>
-              <text x="-54" y="4" textAnchor="end" fill="#6b5134" fontSize="11" fontFamily="'Noto Serif TC', Georgia, serif">西</text>
+              <text x="0" y="-51" textAnchor="middle" fill="#4a331c" fontSize="12" fontWeight="600" fontFamily="var(--font-emblem)">{t('map.compassN')}</text>
+              <text x="0" y="61" textAnchor="middle" fill="#6b5134" fontSize="11" fontFamily="var(--font-emblem)">{t('map.compassS')}</text>
+              <text x="54" y="4" textAnchor="start" fill="#6b5134" fontSize="11" fontFamily="var(--font-emblem)">{t('map.compassE')}</text>
+              <text x="-54" y="4" textAnchor="end" fill="#6b5134" fontSize="11" fontFamily="var(--font-emblem)">{t('map.compassW')}</text>
             </g>
 
-            {/* Compact Two-Line Scale Bar & Ink Legend (Clearly separated from room_26_poststorage) */}
+            {/* Compact Two-Line Scale Bar & Ink Legend */}
             <g transform="translate(184, 744)" pointerEvents="none" fill="#4a351e">
-              <text x="0" y="0" fontSize="10.5" letterSpacing="1" fontFamily="'Noto Sans TC', sans-serif" opacity="0.9">
-                實線已探 · 虛線未探
+              <text x="0" y="0" fontSize={isEn ? '9.5' : '10.5'} letterSpacing={isEn ? '0.4' : '1'} fontFamily="var(--font-sans)" opacity="0.9">
+                {t('map.legendLine1')}
               </text>
-              <text x="0" y="15" fontSize="10.5" letterSpacing="1" fontFamily="'Noto Sans TC', sans-serif" opacity="0.9">
-                紅虛線支線 · 星記證物
+              <text x="0" y="15" fontSize={isEn ? '9.5' : '10.5'} letterSpacing={isEn ? '0.4' : '1'} fontFamily="var(--font-sans)" opacity="0.9">
+                {t('map.legendLine2')}
               </text>
               <line x1="0" y1="28" x2="120" y2="28" stroke="#4a351e" strokeWidth="1.4" />
               <rect x="0" y="24" width="30" height="4" fill="#4a351e" />
               <rect x="30" y="24" width="30" height="4" fill="none" stroke="#4a351e" strokeWidth="1" />
               <rect x="60" y="24" width="30" height="4" fill="#4a351e" />
               <rect x="90" y="24" width="30" height="4" fill="none" stroke="#4a351e" strokeWidth="1" />
-              <text x="0" y="40" fontSize="9.5" fontFamily="'IBM Plex Mono', monospace">0</text>
-              <text x="54" y="40" fontSize="9.5" fontFamily="'IBM Plex Mono', monospace">150m</text>
-              <text x="108" y="40" fontSize="9.5" fontFamily="'IBM Plex Mono', monospace">300m</text>
+              <text x="0" y="40" fontSize="9.5" fontFamily="var(--font-mono)">0</text>
+              <text x="54" y="40" fontSize="9.5" fontFamily="var(--font-mono)">150m</text>
+              <text x="108" y="40" fontSize="9.5" fontFamily="var(--font-mono)">300m</text>
             </g>
 
             {/* === 7 CHAPTER REGION CARTOUCHES (Hand-Inked Parchment Banners) === */}
@@ -650,6 +671,7 @@ export const VintageCampaignMap: React.FC<VintageCampaignMapProps> = ({
               const prog = getChapterProgress(ch.levelId, state.visitedRooms);
               const isHidden = ch.levelId === 'HIDDEN';
               const isCleared = state.clearedLevels.includes(ch.levelId);
+              const chLoc = levelText(ch.levelId);
               return (
                 <g
                   key={ch.levelId}
@@ -662,13 +684,13 @@ export const VintageCampaignMap: React.FC<VintageCampaignMapProps> = ({
                     y="0"
                     textAnchor="middle"
                     fill={isHidden ? '#7e221b' : '#3a2714'}
-                    fontSize="16.5"
-                    fontWeight="700"
-                    letterSpacing="2"
-                    fontFamily="'Noto Serif TC', Georgia, serif"
+                    fontSize={isEn ? '13.5' : '16.5'}
+                    fontWeight={lang === 'zh-Hant' || lang === 'zh-Hans' ? '400' : '600'}
+                    letterSpacing={isEn ? '0.9' : '2.2'}
+                    fontFamily="var(--font-emblem)"
                     style={{ paintOrder: 'stroke', stroke: '#dfd0ac', strokeWidth: '4.2px' }}
                   >
-                    {ch.roman}・{ch.title}
+                    {CHAPTER_NUMERALS[lang][ch.levelId]} · {chLoc.cartoucheTitle}
                   </text>
                   <line
                     x1="-52"
@@ -685,11 +707,11 @@ export const VintageCampaignMap: React.FC<VintageCampaignMapProps> = ({
                     textAnchor="middle"
                     fill={isCleared ? '#365834' : '#644c30'}
                     fontSize="10.5"
-                    fontFamily="'IBM Plex Mono', monospace"
+                    fontFamily="var(--font-mono)"
                     style={{ paintOrder: 'stroke', stroke: '#dfd0ac', strokeWidth: '3.2px' }}
                   >
                     {prog.visited}/{prog.total}
-                    {isCleared ? ' 已通關' : ''}
+                    {isCleared ? t('map.clearedSuffix') : ''}
                   </text>
                 </g>
               );
@@ -767,6 +789,7 @@ export const VintageCampaignMap: React.FC<VintageCampaignMapProps> = ({
             {/* === 47 INTERACTIVE HAND-DRAWN WAYPOINT NODES === */}
             {VINTAGE_MAP_NODES.map((node) => {
               const room = CAMPAIGN_ROOMS[node.roomId];
+              const roomLoc = roomText(node.roomId);
               const isCurrent = state.currentRoom === node.roomId;
               const isVisited = state.visitedRooms.includes(node.roomId);
               const isSelected = selectedRoom === node.roomId;
@@ -794,6 +817,12 @@ export const VintageCampaignMap: React.FC<VintageCampaignMapProps> = ({
                 textAnchor = 'start';
               }
 
+              const statusLabel = isCurrent
+                ? t('map.statusCurrent')
+                : isVisited
+                  ? t('map.statusVisited')
+                  : t('map.statusUnvisited');
+
               return (
                 <g
                   key={node.roomId}
@@ -802,10 +831,12 @@ export const VintageCampaignMap: React.FC<VintageCampaignMapProps> = ({
                   data-map-room={node.roomId}
                   role="button"
                   tabIndex={0}
-                  aria-label={`${room.name}${isCurrent ? '（目前位置）' : isVisited ? '（已探索）' : '（未探索）'}`}
+                  aria-label={`${roomLoc.name} (${statusLabel})`}
                   className="cursor-pointer focus:outline-none"
                   onMouseEnter={() => setHoveredRoom(node.roomId)}
                   onMouseLeave={() => setHoveredRoom((prev) => (prev === node.roomId ? null : prev))}
+                  onFocus={() => setFocusedRoom(node.roomId)}
+                  onBlur={() => setFocusedRoom((prev) => (prev === node.roomId ? null : prev))}
                   onClick={(e) => {
                     e.stopPropagation();
                     handleNodeClick(node.roomId);
@@ -823,6 +854,30 @@ export const VintageCampaignMap: React.FC<VintageCampaignMapProps> = ({
                 >
                   {/* Generous invisible hit circle for easy clicking/tapping */}
                   <circle cx="0" cy="0" r="18" fill="transparent" />
+
+                  {/* Keyboard Focus Ring (high-contrast double halo for Tab navigation) */}
+                  {focusedRoom === node.roomId && (
+                    <circle
+                      data-map-focus-ring="true"
+                      cx="0"
+                      cy="0"
+                      r="17"
+                      fill="none"
+                      stroke="#1f140a"
+                      strokeWidth="3.2"
+                      strokeDasharray="4 2.5"
+                    />
+                  )}
+                  {focusedRoom === node.roomId && (
+                    <circle
+                      cx="0"
+                      cy="0"
+                      r="15"
+                      fill="none"
+                      stroke="#f5d98a"
+                      strokeWidth="1.8"
+                    />
+                  )}
 
                   {/* Selected / Hovered Warm Antique Gold Halo */}
                   {isActiveHighlight && (
@@ -914,9 +969,17 @@ export const VintageCampaignMap: React.FC<VintageCampaignMapProps> = ({
                             ? '#2d1d0e'
                             : '#4c3923'
                     }
-                    fontSize={isCurrent || isActiveHighlight ? '13' : '12'}
+                    fontSize={
+                      isEn
+                        ? isCurrent || isActiveHighlight
+                          ? '11.5'
+                          : '10.5'
+                        : isCurrent || isActiveHighlight
+                          ? '13'
+                          : '12'
+                    }
                     fontWeight={isCurrent || isActiveHighlight || isVisited ? '700' : '600'}
-                    fontFamily="'Noto Serif TC', Georgia, serif"
+                    fontFamily="var(--font-serif)"
                     style={{
                       paintOrder: 'stroke',
                       stroke: '#dfd0ac',
@@ -924,7 +987,7 @@ export const VintageCampaignMap: React.FC<VintageCampaignMapProps> = ({
                       strokeLinejoin: 'round',
                     }}
                   >
-                    {node.shortLabel}
+                    {roomLoc.mapLabel}
                   </text>
                 </g>
               );
@@ -934,47 +997,50 @@ export const VintageCampaignMap: React.FC<VintageCampaignMapProps> = ({
       </div>
 
       {/* Bottom Archival Field-Note Inspection Ledger for Selected/Hovered Point */}
-      <div className="bg-[#1b1914] border border-[#4a4132] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="relative archival-plate-brass px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <CornerBrackets size={8} color="#d6ad63" inset={2} />
         <div className="min-w-0 flex flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-[#a89d86]">
-            <span className="font-mono-tabular text-[#cfa25a]">
-              {previewLevel.shortName} · {VINTAGE_MAP_NODE_BY_ID[activePreviewRoom].code}
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[#b5aa93]">
+            <span className="font-mono-tabular text-[#e2b86b]">
+              {previewLevelLoc.shortName} · {VINTAGE_MAP_NODE_BY_ID[activePreviewRoom].code}
             </span>
             <span aria-hidden="true">·</span>
-            <span className="font-display-serif text-sm sm:text-base font-bold text-[#f2ead8]">
-              {previewSpec.name}
+            <span className="font-display-serif text-sm sm:text-base font-bold text-[#f6efe0]">
+              {previewRoomLoc.name}
             </span>
             <span aria-hidden="true">·</span>
             <span>
               {state.currentRoom === activePreviewRoom
-                ? '目前所在位置'
+                ? t('map.statusCurrent')
                 : state.visitedRooms.includes(activePreviewRoom)
-                  ? '已探索'
-                  : '尚未抵達'}
+                  ? t('map.statusVisited')
+                  : t('map.statusUnvisited')}
             </span>
             {previewSpec.isBranch && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="text-[#d6a360]">支線區域</span>
+                <span className="text-[#dfb466]">{t('map.branchArea')}</span>
               </>
             )}
-            {previewRelic && (
+            {previewRelicLoc && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className={previewRelicFound ? 'text-[#a3d4a6]' : 'text-[#e3bc68]'}>
-                  {previewRelicFound ? `已收集證物：${previewRelic.name}` : '藏有未尋獲證物'}
+                <span className={previewRelicFound ? 'text-[#a3d9a8]' : 'text-[#ecc46d]'}>
+                  {previewRelicFound
+                    ? t('map.relicFound', { name: previewRelicLoc.name })
+                    : t('map.relicHidden')}
                 </span>
               </>
             )}
           </div>
 
-          <p className="text-xs text-[#c7c0b0] leading-relaxed truncate sm:whitespace-normal">
-            {previewSpec.role}
-            <span className="text-[#8d8676] ml-2">
-              連通：
+          <p className="text-xs text-[#d2cab9] prose-archival truncate sm:whitespace-normal">
+            {previewRoomLoc.role}
+            <span className="text-[#9e9684] ml-2">
+              {t('map.connectionsLabel')}
               {previewSpec.connections
-                .map((c) => CAMPAIGN_ROOMS[c.targetRoom]?.name || c.targetRoom)
-                .join('、')}
+                .map((c) => (CAMPAIGN_ROOMS[c.targetRoom] ? roomText(c.targetRoom).name : c.targetRoom))
+                .join(isEn ? ', ' : '、')}
             </span>
           </p>
         </div>
@@ -984,18 +1050,18 @@ export const VintageCampaignMap: React.FC<VintageCampaignMapProps> = ({
             type="button"
             data-teleport-room={activePreviewRoom}
             onClick={() => onJumpRoom(activePreviewRoom)}
-            className="px-4 py-2.5 min-h-[40px] bg-[#8f4c2f] hover:bg-[#a65a38] border border-[#c7865e]/60 text-[#f5efe4] text-xs sm:text-sm font-medium tracking-wider transition-colors cursor-pointer whitespace-nowrap"
+            className="px-4 py-2.5 min-h-[44px] sm:min-h-[40px] archival-cta text-[#fbf5e8] text-xs sm:text-sm font-medium tracking-cta cursor-pointer whitespace-nowrap"
           >
             {state.currentRoom === activePreviewRoom
-              ? '返回此房間'
-              : `前往「${previewSpec.name}」`}
+              ? t('map.returnRoomBtn')
+              : t('map.teleportBtn', { room: previewRoomLoc.name })}
           </button>
         </div>
       </div>
 
       <div className="text-[11px] text-[#8c8678] flex flex-wrap items-center justify-between gap-2 px-0.5">
-        <span>點擊地圖節點查看詳情，雙擊節點或點擊右側按鈕即可直接傳送。</span>
-        <span>滑鼠滾輪可縮放 · 拖曳空白處可平移卷軸</span>
+        <span>{t('map.footerLeft')}</span>
+        <span>{t('map.footerRight')}</span>
       </div>
     </div>
   );

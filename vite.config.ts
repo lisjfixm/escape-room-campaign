@@ -2,7 +2,10 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
+import {fileURLToPath} from 'url';
 import {defineConfig} from 'vite';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig(() => {
   return {
@@ -45,8 +48,19 @@ export default defineConfig(() => {
             if (id.includes('node_modules/react')) {
               return 'react-vendor';
             }
-            if (id.includes('/src/engine/rooms/campaignRoomBuilder') || id.includes('/src/engine/v7RoomEnricher') || id.includes('/src/engine/stateVariants') || id.includes('/src/engine/campaignProps') || id.includes('/src/engine/propKit')) {
-              return 'campaign-geometry';
+            if (
+              id.includes('/src/engine/propKit') ||
+              id.includes('/src/engine/campaignProps') ||
+              id.includes('/src/engine/modular3dKit')
+            ) {
+              return 'campaign-props';
+            }
+            if (
+              id.includes('/src/engine/rooms/campaignRoomBuilder') ||
+              id.includes('/src/engine/v7RoomEnricher') ||
+              id.includes('/src/engine/stateVariants')
+            ) {
+              return 'campaign-rooms';
             }
             if (id.includes('/src/game/v7Reinforcement') || id.includes('/src/game/campaignData')) {
               return 'campaign-data';
@@ -57,10 +71,8 @@ export default defineConfig(() => {
       },
     },
     server: {
-      // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // Do not modify—file watching is disabled to prevent flickering during agent edits.
+      // Optional dev toggle: set DISABLE_HMR=true to disable HMR and file watching.
       hmr: process.env.DISABLE_HMR !== 'true',
-      // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
   };

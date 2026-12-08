@@ -3,6 +3,7 @@ import { MaterialLibrary } from './materials';
 import { createBeveledPanel, createSlattedCrate } from './propKit';
 import { createVolumetricCone } from './fxKit';
 import { CollectibleMeta } from '../game/campaignData';
+import { createHighDetailHeroRelic } from './modular3dKit';
 
 export interface AnimatedValveRig {
   group: THREE.Group;
@@ -248,69 +249,11 @@ export function createCollectiblePedestalRig(
   velvetTop.position.y = 0.94;
   group.add(velvetTop);
 
-  // Unique sculpted 3D relic per collectible!
+  // Unique high-detail LOD0/LOD1/LOD2 sculpted brass/metal hero clue relic
   const relicGroup = new THREE.Group();
-  relicGroup.position.set(0, 1.09, 0);
-
-  const goldGlowMat = new THREE.MeshStandardMaterial({
-    color: 0xf0c96e,
-    emissive: new THREE.Color(0xc48b28),
-    emissiveIntensity: 0.65,
-    roughness: 0.22,
-    metalness: 0.92,
-  });
-  extraMats.push(goldGlowMat);
-
-  switch (meta.relicShape) {
-    case 'watch': {
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.026, 20), goldGlowMat);
-      body.rotation.x = Math.PI / 2;
-      relicGroup.add(body);
-      const loop = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.006, 8, 14), goldGlowMat);
-      loop.position.y = 0.105;
-      relicGroup.add(loop);
-      break;
-    }
-    case 'plaque': {
-      const plate = new THREE.Mesh(createBeveledPanel(0.18, 0.11, 0.024, 0.02, 0.006), goldGlowMat);
-      relicGroup.add(plate);
-      break;
-    }
-    case 'seal': {
-      const stampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.072, 0.04, 8), goldGlowMat);
-      relicGroup.add(stampBase);
-      const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.036, 0.11, 12), mats.darkWood);
-      handle.position.y = 0.07;
-      relicGroup.add(handle);
-      break;
-    }
-    case 'badge': {
-      const shield = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.055, 0.024, 6), goldGlowMat);
-      shield.rotation.x = Math.PI / 2;
-      relicGroup.add(shield);
-      const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.038, 0), mats.agedPorcelain);
-      star.position.z = 0.018;
-      relicGroup.add(star);
-      break;
-    }
-    case 'tag': {
-      const slab = new THREE.Mesh(createBeveledPanel(0.12, 0.17, 0.022, 0.015, 0.005), goldGlowMat);
-      relicGroup.add(slab);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.006, 8, 12), mats.agedBrass);
-      ring.position.y = 0.1;
-      relicGroup.add(ring);
-      break;
-    }
-    case 'compass': {
-      const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.032, 20), goldGlowMat);
-      relicGroup.add(disc);
-      const needle = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.12, 4), mats.redIron);
-      needle.rotation.z = -Math.PI / 2;
-      needle.position.y = 0.025;
-      relicGroup.add(needle);
-      break;
-    }
-  }
+  relicGroup.position.set(0, 1.02, 0);
+  const heroRelicLod = createHighDetailHeroRelic(meta.relicShape, mats);
+  relicGroup.add(heroRelicLod);
   group.add(relicGroup);
 
   // Golden ceremonial volumetric beam
@@ -337,13 +280,13 @@ export function createCollectiblePedestalRig(
 }
 
 /**
- * Full-scale corrugated shipping container block for L6 Dockyard Container Maze & Warehouse.
+ * Full-scale corrugated ISO shipping container block for L6 Dockyard Container Maze & Warehouse.
  */
 export function createShippingContainer(
   mats: MaterialLibrary,
-  length = 3.2,
-  width = 1.65,
-  height = 2.35,
+  length = 3.6,
+  width = 2.15,
+  height = 2.55,
   useBlue = true,
 ): THREE.Group {
   const g = new THREE.Group();
@@ -356,17 +299,57 @@ export function createShippingContainer(
   body.receiveShadow = true;
   g.add(body);
 
-  // Heavy steel corner posts & locking rods
+  // Top & bottom perimeter longitudinal steel rails
+  for (const sy of [0.07, height - 0.06]) {
+    for (const sx of [-1, 1]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.11, length + 0.02), mats.darkIron);
+      rail.position.set(sx * (width / 2 - 0.02), sy, 0);
+      g.add(rail);
+    }
+  }
+
+  // Corrugated roof cross-ribs
+  const ribCount = Math.max(4, Math.floor(length / 0.55));
+  for (let i = 0; i < ribCount; i++) {
+    const rz = -length * 0.42 + (i / Math.max(1, ribCount - 1)) * (length * 0.84);
+    const rib = new THREE.Mesh(new THREE.BoxGeometry(width - 0.14, 0.04, 0.12), mat);
+    rib.position.set(0, height + 0.02, rz);
+    g.add(rib);
+  }
+
+  // Heavy steel corner posts, ISO twist-lock corner castings & twin door locking rods
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, height + 0.04, 0.1), mats.darkIron);
-      post.position.set(sx * (width / 2 - 0.03), height / 2, sz * (length / 2 - 0.03));
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.13, height + 0.04, 0.13), mats.darkIron);
+      post.position.set(sx * (width / 2 - 0.04), height / 2, sz * (length / 2 - 0.04));
       g.add(post);
+      for (const cy of [0.09, height - 0.07]) {
+        const casting = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.16, 0.17), mats.rustedIron);
+        casting.position.set(sx * (width / 2 - 0.04), cy, sz * (length / 2 - 0.04));
+        g.add(casting);
+      }
     }
-    const lockRod = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, height - 0.18, 6), mats.rustedIron);
-    lockRod.position.set(sx * 0.28, height / 2, length / 2 + 0.025);
-    g.add(lockRod);
+    for (const rx of [sx * 0.28, sx * 0.62]) {
+      const lockRod = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, height - 0.22, 6), mats.rustedIron);
+      lockRod.position.set(rx, height / 2, length / 2 + 0.03);
+      g.add(lockRod);
+      const latch = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.03, 0.04), mats.agedBrass);
+      latch.position.set(rx, 1.05, length / 2 + 0.045);
+      g.add(latch);
+    }
   }
+
+  // Center double-door vertical seam + side stencil cargo plate
+  const seam = new THREE.Mesh(new THREE.BoxGeometry(0.03, height - 0.18, 0.04), mats.darkIron);
+  seam.position.set(0, height / 2, length / 2 + 0.01);
+  g.add(seam);
+
+  for (const sx of [-1, 1]) {
+    const stencil = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.32, 0.72), mats.oldPaper);
+    stencil.position.set(sx * (width / 2 + 0.008), height * 0.72, -length * 0.18);
+    g.add(stencil);
+  }
+
   return g;
 }
 

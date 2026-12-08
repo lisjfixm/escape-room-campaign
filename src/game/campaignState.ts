@@ -13,6 +13,7 @@ import {
   ALL_V7_CLUES,
   V7_HIDDEN_NICHES_BY_ROOM,
   getMissingItemHintForRoom,
+  getRoomAllClues,
 } from './v7Reinforcement';
 import {
   CollectibleId,
@@ -20,6 +21,7 @@ import {
   InteractionFeedback,
   LevelId,
   RoomId,
+  SoundEffect,
 } from './types';
 
 function withMsg(state: GameState, msg: string, patch?: Partial<GameState>): GameState {
@@ -33,6 +35,15 @@ function withMsg(state: GameState, msg: string, patch?: Partial<GameState>): Gam
 
 function addUnique<T>(list: T[], val: T): T[] {
   return list.includes(val) ? list : [...list, val];
+}
+
+function resolveCampaignPickupSound(itemId: string): SoundEffect {
+  if (/key|pass|badge/i.test(itemId)) return 'metal_key_jingle';
+  if (/note|log|manifest|map|record|ledger|ticket/i.test(itemId)) return 'paper_note';
+  if (/crowbar|wrench|fuse|bolt|handle|crank|pliers|hook|pipe|valve|cutter|rod|tool|bar/i.test(itemId)) {
+    return 'pickup_metal';
+  }
+  return 'pickup';
 }
 
 export function enterCampaignRoom(
@@ -177,7 +188,7 @@ export function interactCampaignObject(
       state: withMsg(state, `獲得隱藏收集品「${meta.name}」！${unlockedHint}`, {
         collectibles: nextCollectibles,
       }),
-      sound: 'unlock',
+      sound: nextCollectibles.length === 6 ? 'archive_chime' : 'pickup_metal',
     };
   }
 
@@ -190,6 +201,7 @@ export function interactCampaignObject(
     if (state.placedCollectibles.includes(cid)) {
       return {
         state: withMsg(state, `展台 #${idx + 1} 已安放「${meta.name}」，黃銅光柱正穩定共鳴。`),
+        sound: 'archive_chime',
       };
     }
     if (!state.collectibles.includes(cid)) {
@@ -214,7 +226,7 @@ export function interactCampaignObject(
           placedCollectibles: nextPlaced,
         },
       ),
-      sound: 'unlock',
+      sound: allPlaced ? 'archive_chime' : 'relic_place',
     };
   }
 
@@ -360,12 +372,20 @@ export function interactCampaignObject(
             campaignItems: addUnique(state.campaignItems, itemId),
             selectedCampaignItem: itemId,
           }),
-          sound: 'pickup',
+          sound: resolveCampaignPickupSound(itemId),
         };
       }
+      const containerOpenSound =
+        room.stash.containerType === 'locker' || room.stash.containerType === 'cabinet'
+          ? 'metal_open'
+          : room.stash.containerType === 'barrel'
+            ? 'metal_clank'
+            : room.stash.containerType === 'crate'
+              ? 'wood_crate_lid'
+              : 'wood_drawer';
       return {
         state: withMsg(state, `已開啟「${room.stash.label}」。`, { campaignObjects: nextCo }),
-        sound: 'wood_open',
+        sound: containerOpenSound,
       };
     }
 
@@ -377,10 +397,19 @@ export function interactCampaignObject(
           campaignItems: addUnique(state.campaignItems, itemId),
           selectedCampaignItem: itemId,
         }),
-        sound: 'pickup',
+        sound: resolveCampaignPickupSound(itemId),
       };
     }
-    return { state: withMsg(state, `「${room.stash.label}」已經搜查完畢。`) };
+    const emptySound =
+      room.stash.containerType === 'locker' ||
+      room.stash.containerType === 'cabinet' ||
+      room.stash.containerType === 'barrel'
+        ? 'metal_latch'
+        : 'wood_knock';
+    return {
+      state: withMsg(state, `「${room.stash.label}」已經搜查完畢。`),
+      sound: emptySound,
+    };
   }
 
   // 6. Room Mechanism (<roomId>__mech)
@@ -409,7 +438,10 @@ export function interactCampaignObject(
     }
 
     if (co[mechKey] === 'active') {
-      return { state: withMsg(state, mech.activeLabel) };
+      return {
+        state: withMsg(state, mech.activeLabel),
+        sound: mech.kind === 'breaker' || mech.kind === 'keypad' ? 'switch' : 'metal_latch',
+      };
     }
 
     if (mech.requiresItem && !state.campaignItems.includes(mech.requiresItem)) {
@@ -544,9 +576,15 @@ export function interactCampaignObject(
         ? `已進入【${destLvl.name}】——${destRoom.name}。`
         : `進入「${destRoom.name}」。`,
     );
+    const portalSound: SoundEffect =
+      toRoom === 'room_99_archive'
+        ? 'archive_chime'
+        : conn.isLevelExit || Boolean(conn.requiresItem || conn.requiresMech)
+          ? 'door_heavy'
+          : 'step';
     return {
       state: next,
-      sound: 'step',
+      sound: portalSound,
       transitionToRoom: { roomId: toRoom, entryPortalId },
     };
   }
@@ -638,16 +676,86 @@ export function clearSavedCampaignProgress(): void {
   }
 }
 
+export const CHAPTER_ROMAN_NUMERALS: Record<LevelId, string> = {
+  L1: 'I',
+  L2: 'II',
+  L3: 'III',
+  L4: 'IV',
+  L5: 'V',
+  L6: 'VI',
+  HIDDEN: 'VII',
+};
+
 export function getAllCampaignLevelSummary(state: GameState) {
+  const currentLevelId = CAMPAIGN_ROOMS[state.currentRoom]?.levelId ?? 'L1';
+  const discoveredCampaignSet = new Set(state.campaignClues);
+  const l1BaseClueCount = Object.keys(CLUE_META).length;
+
   return CAMPAIGN_LEVELS.map((lvl) => {
     const visitedCount = lvl.roomIds.filter((r) => state.visitedRooms.includes(r)).length;
+    const outdoorCount = lvl.roomIds.filter((r) => Boolean(CAMPAIGN_ROOMS[r]?.isOutdoor)).length;
     const hasCollectible = lvl.collectibleId ? state.collectibles.includes(lvl.collectibleId) : null;
+    const relicPlaced = lvl.collectibleId
+      ? state.placedCollectibles.includes(lvl.collectibleId)
+      : false;
+
+    let roomCluesTotal = 0;
+    let roomCluesFound = 0;
+    for (const rId of lvl.roomIds) {
+      const rClues = getRoomAllClues(rId);
+      roomCluesTotal += rClues.length;
+      for (const c of rClues) {
+        if (discoveredCampaignSet.has(c.id)) {
+          roomCluesFound += 1;
+        }
+      }
+    }
+
+    const totalClues = lvl.id === 'L1' ? l1BaseClueCount + roomCluesTotal : roomCluesTotal;
+    const cluesFound =
+      lvl.id === 'L1' ? state.discoveredClues.length + roomCluesFound : roomCluesFound;
+
     return {
       ...lvl,
+      roman: CHAPTER_ROMAN_NUMERALS[lvl.id],
       visitedCount,
       totalRooms: lvl.roomIds.length,
+      outdoorCount,
+      cluesFound,
+      totalClues,
       cleared: state.clearedLevels.includes(lvl.id),
+      isCurrent: currentLevelId === lvl.id,
       hasCollectible,
+      relicPlaced,
     };
   });
 }
+
+/**
+ * Pure chapter selection transition: jumps into a chapter's starting room
+ * (or a validated room within that chapter), clears modal/ending state,
+ * and sets gameplay phase active.
+ */
+export function selectCampaignChapter(
+  state: GameState,
+  levelId: LevelId,
+  roomId?: RoomId,
+  msg?: string,
+): GameState {
+  const level = getLevelMeta(levelId);
+  const targetRoom =
+    roomId && level.roomIds.includes(roomId) ? roomId : level.startRoom;
+  const roomSpec = CAMPAIGN_ROOMS[targetRoom];
+  return enterCampaignRoom(
+    {
+      ...state,
+      phase: 'playing',
+      victorySnapshot: null,
+      endingType: null,
+    },
+    targetRoom,
+    null,
+    msg ?? `進入【${level.name}】「${roomSpec.name}」——${roomSpec.role}。`,
+  );
+}
+

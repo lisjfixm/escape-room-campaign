@@ -307,20 +307,27 @@ export function createIndustrialHangingLamp(
 }
 
 /**
+ * Returns the vertical offset from a surface Y to center a Retro CRT so its rubber feet rest flush.
+ */
+export function getRetroCrtBaseOffset(height: number): number {
+  return height * 0.5 + 0.019;
+}
+
+/**
  * Builds an authentic retro 1980s CCTV CRT monitor with beveled front bezel,
  * recessed screen, rotary knobs, and tapered rear cathode-ray housing (not a cube!).
  */
 export function createRetroCRT(
   mats: MaterialLibrary,
   screenMat: THREE.Material,
-  w = 0.62,
-  h = 0.48,
-  depth = 0.36,
+  w = 0.44,
+  h = 0.36,
+  depth = 0.32,
 ): { group: THREE.Group; screenMesh: THREE.Mesh; shellMesh: THREE.Mesh } {
   const g = new THREE.Group();
 
   // Beveled front casing frame
-  const frontBezel = new THREE.Mesh(createBeveledPanel(w, h, depth * 0.45, 0.035, 0.014), mats.darkIron);
+  const frontBezel = new THREE.Mesh(createBeveledPanel(w, h, depth * 0.45, 0.028, 0.012), mats.darkIron);
   frontBezel.position.z = depth * 0.22;
   g.add(frontBezel);
 
@@ -344,15 +351,15 @@ export function createRetroCRT(
 
   // Side vertical control strip with 3 rotary tuning knobs & power LED
   for (let k = 0; k < 3; k++) {
-    const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.022, 10), mats.agedBrass);
+    const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.013, 0.018, 10), mats.agedBrass);
     knob.rotation.x = Math.PI / 2;
     knob.position.set(w * 0.41, h * 0.16 - k * (h * 0.16), depth * 0.45);
     g.add(knob);
   }
 
-  // Rubber support feet underneath
+  // Rubber support feet underneath (bottom touches y = -h * 0.5 - 0.019)
   for (const fx of [-w * 0.32, w * 0.32]) {
-    const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.022, 8), mats.agedRubber);
+    const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.024, 0.022, 8), mats.agedRubber);
     foot.position.set(fx, -h * 0.5 - 0.008, depth * 0.15);
     g.add(foot);
   }
@@ -820,15 +827,15 @@ export function createCagedWallSconce(
  */
 export function createWallSwitchConduit(mats: MaterialLibrary, switchY = 1.28, ceilingH = 3.0): THREE.Group {
   const g = new THREE.Group();
-  const box = new THREE.Mesh(createBeveledPanel(0.092, 0.142, 0.044, 0.012, 0.005), mats.darkIron);
-  box.position.set(0, switchY, 0.022);
+  const box = new THREE.Mesh(createBeveledPanel(0.078, 0.122, 0.036, 0.01, 0.004), mats.darkIron);
+  box.position.set(0, switchY, 0.018);
   g.add(box);
-  const plate = new THREE.Mesh(createBeveledPanel(0.072, 0.12, 0.01, 0.008, 0.003), mats.agedBrass);
-  plate.position.set(0, switchY, 0.046);
+  const plate = new THREE.Mesh(createBeveledPanel(0.06, 0.102, 0.008, 0.006, 0.002), mats.agedBrass);
+  plate.position.set(0, switchY, 0.038);
   g.add(plate);
-  const toggle = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.009, 0.032, 8), mats.agedRubber);
+  const toggle = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.0075, 0.026, 8), mats.agedRubber);
   toggle.rotation.x = Math.PI / 2 - 0.35;
-  toggle.position.set(0, switchY, 0.058);
+  toggle.position.set(0, switchY, 0.048);
   g.add(toggle);
 
   const topY = ceilingH - 0.12;
@@ -1447,52 +1454,52 @@ export function createSwivelGuardChair(mats: MaterialLibrary): THREE.Group {
 export function createWallClock(mats: MaterialLibrary): THREE.Group {
   const g = new THREE.Group();
   const bezelProfile = [
-    new THREE.Vector2(0.188, -0.028),
-    new THREE.Vector2(0.192, 0.018),
-    new THREE.Vector2(0.18, 0.034),
-    new THREE.Vector2(0.165, 0.034),
-    new THREE.Vector2(0.164, 0.022),
+    new THREE.Vector2(0.162, -0.024),
+    new THREE.Vector2(0.166, 0.016),
+    new THREE.Vector2(0.155, 0.03),
+    new THREE.Vector2(0.142, 0.03),
+    new THREE.Vector2(0.141, 0.02),
   ];
   const bezel = new THREE.Mesh(new THREE.LatheGeometry(bezelProfile, 24), mats.darkIron);
   bezel.rotation.x = Math.PI / 2;
   g.add(bezel);
-  const backDisc = new THREE.Mesh(new THREE.CircleGeometry(0.186, 20), mats.darkIron);
+  const backDisc = new THREE.Mesh(new THREE.CircleGeometry(0.16, 20), mats.darkIron);
   backDisc.rotation.y = Math.PI;
-  backDisc.position.z = -0.028;
+  backDisc.position.z = -0.024;
   g.add(backDisc);
-  const face = new THREE.Mesh(new THREE.CircleGeometry(0.165, 22), mats.clockFace);
-  face.position.z = 0.024;
+  const face = new THREE.Mesh(new THREE.CircleGeometry(0.142, 22), mats.clockFace);
+  face.position.z = 0.021;
   g.add(face);
 
   // Physical 3D ticking clock hands (hour, minute, crimson second hand + brass pin + glass cover)
   const hourPivot = new THREE.Group();
-  hourPivot.position.set(0, 0, 0.027);
-  const hourBar = new THREE.Mesh(new THREE.BoxGeometry(0.011, 0.078, 0.003), mats.darkIron);
-  hourBar.position.y = 0.032;
+  hourPivot.position.set(0, 0, 0.024);
+  const hourBar = new THREE.Mesh(new THREE.BoxGeometry(0.0095, 0.068, 0.003), mats.darkIron);
+  hourBar.position.y = 0.028;
   hourPivot.add(hourBar);
   g.add(hourPivot);
 
   const minPivot = new THREE.Group();
-  minPivot.position.set(0, 0, 0.029);
-  const minBar = new THREE.Mesh(new THREE.BoxGeometry(0.0075, 0.115, 0.003), mats.darkIron);
-  minBar.position.y = 0.048;
+  minPivot.position.set(0, 0, 0.026);
+  const minBar = new THREE.Mesh(new THREE.BoxGeometry(0.0065, 0.1, 0.003), mats.darkIron);
+  minBar.position.y = 0.042;
   minPivot.add(minBar);
   g.add(minPivot);
 
   const secPivot = new THREE.Group();
-  secPivot.position.set(0, 0, 0.031);
-  const secBar = new THREE.Mesh(new THREE.BoxGeometry(0.0032, 0.132, 0.002), mats.redIron);
-  secBar.position.y = 0.05;
+  secPivot.position.set(0, 0, 0.028);
+  const secBar = new THREE.Mesh(new THREE.BoxGeometry(0.0028, 0.114, 0.002), mats.redIron);
+  secBar.position.y = 0.044;
   secPivot.add(secBar);
   g.add(secPivot);
 
-  const centerPin = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.012, 10), mats.agedBrass);
+  const centerPin = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.011, 10), mats.agedBrass);
   centerPin.rotation.x = Math.PI / 2;
-  centerPin.position.z = 0.03;
+  centerPin.position.z = 0.027;
   g.add(centerPin);
 
-  const clockGlass = new THREE.Mesh(new THREE.CircleGeometry(0.164, 22), mats.oldGlass);
-  clockGlass.position.z = 0.034;
+  const clockGlass = new THREE.Mesh(new THREE.CircleGeometry(0.141, 22), mats.oldGlass);
+  clockGlass.position.z = 0.03;
   g.add(clockGlass);
 
   // Initial institutional time ~11:42
@@ -1668,3 +1675,101 @@ export function createYardWeeds(mats: MaterialLibrary, centers: [number, number]
   inst.computeBoundingSphere();
   return inst;
 }
+
+/**
+ * Multi-part grounded wooden office desk / clue side table with 4 legs, apron rails,
+ * and optional under-drawer with brass pull (replaces solid monolith box blocks).
+ * Top surface sits strictly at `y = height`.
+ */
+export function createWorkDesk(
+  mats: MaterialLibrary,
+  w = 1.16,
+  height = 0.76,
+  d = 0.6,
+  withDrawer = true,
+): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'static_work_desk';
+  const topT = 0.044;
+  const top = new THREE.Mesh(createBeveledPanel(w, topT, d, 0.014, 0.006), mats.agedWood);
+  top.position.y = height - topT / 2;
+  top.castShadow = true;
+  top.receiveShadow = true;
+  g.add(top);
+
+  const legH = height - topT;
+  const insetX = w / 2 - 0.065;
+  const insetZ = d / 2 - 0.065;
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.052, legH, 0.052), mats.darkWood);
+      leg.position.set(sx * insetX, legH / 2, sz * insetZ);
+      leg.castShadow = true;
+      g.add(leg);
+    }
+  }
+
+  // Apron rails & side stretchers
+  const apronH = 0.095;
+  const apronY = height - topT - apronH / 2;
+  const backApron = new THREE.Mesh(new THREE.BoxGeometry(w - 0.12, apronH, 0.024), mats.darkWood);
+  backApron.position.set(0, apronY, -insetZ);
+  g.add(backApron);
+  for (const sx of [-1, 1]) {
+    const sideApron = new THREE.Mesh(new THREE.BoxGeometry(0.024, apronH, d - 0.12), mats.darkWood);
+    sideApron.position.set(sx * insetX, apronY, 0);
+    g.add(sideApron);
+    const stretcher = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.026, d - 0.12), mats.darkWood);
+    stretcher.position.set(sx * insetX, 0.16, 0);
+    g.add(stretcher);
+  }
+
+  if (withDrawer && w >= 0.85) {
+    const drwW = Math.min(0.42, w * 0.42);
+    const drw = new THREE.Mesh(createBeveledPanel(drwW, 0.11, d - 0.14, 0.006, 0.003), mats.darkWood);
+    drw.position.set(w * 0.22, height - topT - 0.06, 0.01);
+    g.add(drw);
+    const pull = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.005, 6, 12, Math.PI), mats.agedBrass);
+    pull.rotation.z = Math.PI;
+    pull.position.set(w * 0.22, height - topT - 0.055, d / 2 - 0.055);
+    g.add(pull);
+  }
+
+  return g;
+}
+
+/**
+ * Realistic 0.68m-tall road traffic cone with weighted square rubber base and dual white reflective bands.
+ */
+export function createTrafficCone(mats: MaterialLibrary, height = 0.68): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'static_traffic_cone';
+
+  const base = new THREE.Mesh(createBeveledPanel(0.34, 0.038, 0.34, 0.02, 0.006), mats.agedRubber);
+  base.position.y = 0.019;
+  g.add(base);
+
+  const coneH = height - 0.036;
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.125, coneH, 12), mats.redIron);
+  body.position.y = 0.036 + coneH / 2;
+  body.castShadow = true;
+  g.add(body);
+
+  // Two white reflective collar bands wrapped cleanly around tapered cone
+  for (const [frac, hBand] of [
+    [0.68, 0.095],
+    [0.44, 0.07],
+  ] as [number, number][]) {
+    const rBot = THREE.MathUtils.lerp(0.125, 0.034, frac - hBand / (2 * coneH)) + 0.003;
+    const rTop = THREE.MathUtils.lerp(0.125, 0.034, frac + hBand / (2 * coneH)) + 0.003;
+    const collar = new THREE.Mesh(
+      new THREE.CylinderGeometry(rTop, rBot, hBand, 12, 1, true),
+      mats.oldPaper,
+    );
+    collar.position.y = 0.036 + coneH * frac;
+    g.add(collar);
+  }
+
+  return g;
+}
+

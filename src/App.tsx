@@ -14,9 +14,10 @@ import {
   enterCampaignRoom,
   loadSavedCampaignPatch,
   saveCampaignProgress,
+  selectCampaignChapter,
   submitCampaignKeypad,
 } from './game/campaignState';
-import { GameState, ItemId, RoomId } from './game/types';
+import { GameState, ItemId, LevelId, RoomId } from './game/types';
 import { CAMPAIGN_ROOMS, getLevelMeta } from './game/campaignData';
 import {
   getProgressiveHint,
@@ -30,9 +31,20 @@ import {
 } from './game/settings';
 import type { EngineHoverInfo, InspectViewState, PrisonEngine } from './engine/PrisonEngine';
 import { PrisonAudioEngine } from './engine/audio';
+import {
+  getLocalizedLevel,
+  getLocalizedRoom,
+  localizeDynamicText,
+  t as translate,
+} from './game/i18n';
+import { planNextAutoPlayStep } from './game/autoPlayPlanner';
+import { I18nProvider } from './game/i18nContext';
+import { ChapterArrivalSpec, resolveChapterArrival } from './game/chapterArrival';
 import { TitleOverlay } from './components/TitleOverlay';
 import { GameHud } from './components/GameHud';
-import { RetryIcon } from './components/Icons';
+import { ChapterArrivalBanner } from './components/ChapterArrivalBanner';
+import { LoadingEscapementSvg, RetryIcon } from './components/Icons';
+import { BrassRule, CornerBrackets } from './components/UiOrnament';
 
 const InspectModal = React.lazy(() =>
   import('./components/InspectModal').then((m) => ({ default: m.InspectModal })),
@@ -42,6 +54,9 @@ const InspectOverlay = React.lazy(() =>
 );
 const StatusModal = React.lazy(() =>
   import('./components/StatusModal').then((m) => ({ default: m.StatusModal })),
+);
+const ChapterSelectModal = React.lazy(() =>
+  import('./components/ChapterSelectModal').then((m) => ({ default: m.ChapterSelectModal })),
 );
 
 function shouldAutostart(): boolean {
@@ -68,6 +83,15 @@ export default function App() {
     label: string;
     error: string | null;
   }>({ loading: false, label: '', error: null });
+  const [autoPlayEnabled, setAutoPlayEnabled] = useState(false);
+  const [autoPlayStepKey, setAutoPlayStepKey] = useState<string | null>(null);
+  const [chapterArrival, setChapterArrival] = useState<{
+    spec: ChapterArrivalSpec;
+    exiting: boolean;
+  } | null>(null);
+  const [headingDeg, setHeadingDeg] = useState(0);
+  const autoPlaySpeed = settings.autoPlaySpeed;
+  const autoPlayCollectRelics = settings.autoPlayCollectRelics;
 
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<PrisonEngine | null>(null);
@@ -78,25 +102,104 @@ export default function App() {
   inspectRef.current = inspectView;
   const settingsRef = useRef<UserSettings>(settings);
   settingsRef.current = settings;
+  const autoPlayEnabledRef = useRef(autoPlayEnabled);
+  autoPlayEnabledRef.current = autoPlayEnabled;
+  const lastAutoSeqRef = useRef(-1);
+  const lastAutoRoomRef = useRef<RoomId | null>(null);
+  const prevArrivalPhaseRef = useRef<GameState['phase'] | null>(null);
+  const prevArrivalLevelRef = useRef<LevelId | null>(null);
+  const arrivalTimersRef = useRef<{ fade?: number; clear?: number }>({});
 
-  // Sync user settings to localStorage, audio engine, and 3D engine
+  // Sync user settings to localStorage, audio engine, 3D engine, and document lang/title
   useEffect(() => {
     saveUserSettings(settings);
     audioRef.current?.applySettings(settings);
     engineRef.current?.applySettings(settings);
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = settings.language;
+      document.title = translate(settings.language, 'app.pageTitle');
+    }
+    setActiveHint((prev) =>
+      prev ? getProgressiveHint(stateRef.current, prev.tier, settings.language) : null,
+    );
   }, [settings]);
 
   const updateSettings = useCallback((patch: Partial<UserSettings>) => {
     setSettings((prev) => ({ ...prev, ...patch }));
   }, []);
 
-  // Sync body[data-state], WebGL engine, and 4-layer chapter audio context
+  // Trigger non-blocking Chapter Arrival Plate on entering a new chapter
+  const currentChapterId: LevelId = CAMPAIGN_ROOMS[gameState.currentRoom]?.levelId ?? 'L1';
+  useEffect(() => {
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const spec = resolveChapterArrival({
+      prevPhase: prevArrivalPhaseRef.current,
+      nextPhase: gameState.phase,
+      prevLevel: prevArrivalLevelRef.current,
+      nextLevel: currentChapterId,
+      reducedMotion,
+    });
+
+    prevArrivalPhaseRef.current = gameState.phase;
+    prevArrivalLevelRef.current = currentChapterId;
+
+    if (gameState.phase !== 'playing') {
+      setChapterArrival(null);
+      return;
+    }
+
+    if (spec) {
+      setChapterArrival({ spec, exiting: false });
+    }
+  }, [gameState.phase, currentChapterId]);
+
+  // Start the fade/dismiss timers only after the room finishes loading so slow devices still see the full card
+  const arrivalSpec = chapterArrival?.spec ?? null;
+  useEffect(() => {
+    if (arrivalTimersRef.current.fade) window.clearTimeout(arrivalTimersRef.current.fade);
+    if (arrivalTimersRef.current.clear) window.clearTimeout(arrivalTimersRef.current.clear);
+
+    if (!arrivalSpec || loadingInfo.loading || gameState.phase !== 'playing') {
+      return;
+    }
+
+    arrivalTimersRef.current.fade = window.setTimeout(() => {
+      setChapterArrival((cur) =>
+        cur && cur.spec === arrivalSpec ? { ...cur, exiting: true } : cur,
+      );
+    }, Math.max(250, arrivalSpec.durationMs - arrivalSpec.fadeMs));
+
+    arrivalTimersRef.current.clear = window.setTimeout(() => {
+      setChapterArrival((cur) => (cur && cur.spec === arrivalSpec ? null : cur));
+    }, arrivalSpec.durationMs);
+
+    return () => {
+      if (arrivalTimersRef.current.fade) window.clearTimeout(arrivalTimersRef.current.fade);
+      if (arrivalTimersRef.current.clear) window.clearTimeout(arrivalTimersRef.current.clear);
+    };
+  }, [arrivalSpec, loadingInfo.loading, gameState.phase]);
+
+  // Sync body[data-state], WebGL engine, and 4-layer 10-track chapter/ending audio context
   useEffect(() => {
     document.body.dataset.state = gameState.phase;
     const roomMeta = CAMPAIGN_ROOMS[gameState.currentRoom];
     if (audioRef.current) {
-      audioRef.current.setPaused(gameState.phase !== 'playing');
-      if (roomMeta) {
+      const shouldPauseAudio =
+        gameState.phase === 'paused' ||
+        (gameState.phase === 'gameover' && gameState.endingType === null);
+      audioRef.current.setPaused(shouldPauseAudio);
+
+      if (gameState.phase === 'title') {
+        audioRef.current.setMusicTrack('title', false);
+      } else if (gameState.phase === 'gameover' && gameState.endingType === 'normal') {
+        audioRef.current.setMusicTrack('ending_normal', false);
+      } else if (gameState.phase === 'gameover' && gameState.endingType === 'true') {
+        audioRef.current.setMusicTrack('ending_true', false);
+      } else if (roomMeta) {
         const waterDrained =
           roomMeta.levelId === 'L2' &&
           (gameState.campaignObjects[`${gameState.currentRoom}__mech`] === 'active' ||
@@ -175,14 +278,43 @@ export default function App() {
     audio.applySettings(settingsRef.current);
     audioRef.current = audio;
 
-    setLoadingInfo({ loading: true, label: '正在初始化監獄場景……', error: null });
+    // Queue initial track without autoplaying; AudioContext initializes only on first user gesture
+    const initialState = stateRef.current;
+    if (initialState.phase === 'title') {
+      audio.setMusicTrack('title', false);
+    } else {
+      const initialRoom = CAMPAIGN_ROOMS[initialState.currentRoom];
+      if (initialRoom) {
+        audio.setRoomContext(initialRoom.levelId, initialState.currentRoom);
+      }
+    }
+
+    const handleFirstGesture = () => {
+      if (cancelled) return;
+      audio.unlockFromGesture();
+      window.removeEventListener('pointerdown', handleFirstGesture);
+      window.removeEventListener('keydown', handleFirstGesture);
+    };
+    window.addEventListener('pointerdown', handleFirstGesture, { passive: true });
+    window.addEventListener('keydown', handleFirstGesture, { passive: true });
+
+    setLoadingInfo({
+      loading: true,
+      label: translate(settingsRef.current.language, 'app.loadingInit'),
+      error: null,
+    });
 
     import('./engine/PrisonEngine')
       .then(({ PrisonEngine: EngineClass }) => {
         if (cancelled || !mountRef.current) return;
         const engine = new EngineClass(mountRef.current, stateRef.current, {
           onInteract: (objectId) => handleInteract(objectId),
+          onAutopilotArrived: (objectId) => {
+            if (!autoPlayEnabledRef.current) return;
+            handleInteract(objectId);
+          },
           onHoverChange: (hover) => setHoverTarget(hover),
+          onHeadingChange: (bearingDeg) => setHeadingDeg(bearingDeg),
           onInspectChange: (inspect) => {
             const prevInspect = inspectRef.current;
             setInspectView(inspect);
@@ -200,17 +332,25 @@ export default function App() {
               }
             }
           },
-          onStepSound: (roomId) => audio.playFootstepForRoom(roomId),
+          onStepSound: (roomId) => {
+            const co = stateRef.current.campaignObjects;
+            const waterDrained =
+              co['room_12_pump__mech'] === 'active' ||
+              (Boolean(CAMPAIGN_ROOMS[roomId]?.mechanism?.lowersWater) &&
+                co[`${roomId}__mech`] === 'active');
+            audio.playFootstepForRoom(roomId, { waterDrained });
+          },
           onDangerState: (inDanger, label, ratio) => setDangerInfo({ inDanger, label, ratio }),
           onCaughtByLight: (roomId) => {
             audio.play('alarm');
+            const lang = settingsRef.current.language;
             setGameState((prev) => ({
               ...prev,
               alertsTriggered: prev.alertsTriggered + 1,
-              lastMessage:
-                roomId === 'room_02_corridor'
-                  ? '被巡邏光束發現！你迅速退回牢房入口處，請趁光束移開或躲入西側木壁櫥。'
-                  : '被瞭望台掃燈照到！你退回值班室後門邊，請躲在鐵皮棚下等待掃燈移開。',
+              lastMessage: translate(
+                lang,
+                roomId === 'room_02_corridor' ? 'app.caughtCorridor' : 'app.caughtYard',
+              ),
               messageSeq: prev.messageSeq + 1,
             }));
           },
@@ -224,21 +364,62 @@ export default function App() {
           onLoadingChange: (loading, label, error) => {
             setLoadingInfo({ loading, label, error });
           },
-        });
-        engine.applySettings(settingsRef.current);
+          onSeamlessRoomTransition: (targetRoom, entryPortalId, isLevelExit, fromRoom) => {
+            setDangerInfo({ inDanger: false, label: '', ratio: 0 });
+            setHoverTarget(null);
+            if (isLevelExit) {
+              audio.play('door_heavy');
+            } else {
+              const co = stateRef.current.campaignObjects;
+              const waterDrained =
+                co['room_12_pump__mech'] === 'active' ||
+                (Boolean(CAMPAIGN_ROOMS[targetRoom]?.mechanism?.lowersWater) &&
+                  co[`${targetRoom}__mech`] === 'active');
+              audio.playFootstepForRoom(targetRoom, { waterDrained });
+            }
+            setGameState((prev) => {
+              if (prev.phase !== 'playing' || prev.currentRoom === targetRoom) return prev;
+              const fromMeta = CAMPAIGN_ROOMS[fromRoom];
+              const destMeta = CAMPAIGN_ROOMS[targetRoom];
+              const clearedLevels =
+                isLevelExit && fromMeta && !prev.clearedLevels.includes(fromMeta.levelId)
+                  ? [...prev.clearedLevels, fromMeta.levelId]
+                  : prev.clearedLevels;
+              const destLvl = destMeta ? getLevelMeta(destMeta.levelId) : null;
+              const msg =
+                isLevelExit && destLvl && destMeta
+                  ? `已進入【${destLvl.name}】——${destMeta.name}。`
+                  : destMeta
+                    ? `進入「${destMeta.name}」。`
+                    : undefined;
+              return enterCampaignRoom(
+                { ...prev, clearedLevels },
+                targetRoom,
+                entryPortalId,
+                msg,
+              );
+            });
+          },
+        }, settingsRef.current);
         engineRef.current = engine;
       })
       .catch((err) => {
         if (cancelled) return;
+        const lang = settingsRef.current.language;
         setLoadingInfo({
           loading: true,
-          label: '場景核心載入失敗',
-          error: err instanceof Error ? err.message : '無法初始化 3D 渲染引擎，請重新整理。',
+          label: translate(lang, 'app.loadingFailed'),
+          error:
+            err instanceof Error
+              ? err.message
+              : translate(lang, 'app.loadingFailedDetail'),
         });
       });
 
     return () => {
       cancelled = true;
+      window.removeEventListener('pointerdown', handleFirstGesture);
+      window.removeEventListener('keydown', handleFirstGesture);
       engineRef.current?.dispose();
       engineRef.current = null;
       audio.dispose();
@@ -273,6 +454,10 @@ export default function App() {
     setInspectView(null);
     const base = createInitialState(true);
     const targetRoom = (patch.currentRoom as RoomId) || 'room_01_cell';
+    const lang = settingsRef.current.language;
+    const roomLabel = CAMPAIGN_ROOMS[targetRoom]
+      ? getLocalizedRoom(targetRoom, lang).name
+      : targetRoom;
     setGameState({
       ...base,
       ...patch,
@@ -281,7 +466,7 @@ export default function App() {
       openedNiches: Array.isArray(patch.openedNiches) ? patch.openedNiches : [],
       phase: 'playing',
       activeModal: null,
-      lastMessage: `已載入先前戰役進度：${CAMPAIGN_ROOMS[targetRoom]?.name ?? targetRoom}。`,
+      lastMessage: translate(lang, 'app.loadedProgress', { room: roomLabel }),
       messageSeq: base.messageSeq + 1,
     });
   }, [startGame]);
@@ -301,6 +486,9 @@ export default function App() {
 
   const returnTitle = useCallback(() => {
     document.body.dataset.state = 'title';
+    setAutoPlayEnabled(false);
+    setAutoPlayStepKey(null);
+    engineRef.current?.setAutopilotTarget(null);
     setDangerInfo({ inDanger: false, label: '', ratio: 0 });
     setHoverTarget(null);
     setInspectView(null);
@@ -308,18 +496,39 @@ export default function App() {
     setGameState(createInitialState(false));
   }, []);
 
+  const toggleAutoPlay = useCallback(() => {
+    audioRef.current?.unlockFromGesture();
+    setAutoPlayEnabled((prev) => {
+      const next = !prev;
+      if (!next) {
+        engineRef.current?.setAutopilotTarget(null);
+        setAutoPlayStepKey(null);
+      }
+      return next;
+    });
+  }, []);
+
+  const startAutoPlay = useCallback(() => {
+    setAutoPlayEnabled(true);
+    if (stateRef.current.phase === 'title' || stateRef.current.phase === 'gameover') {
+      startGame();
+    }
+  }, [startGame]);
+
   const toggleBgm = useCallback(() => {
+    audioRef.current?.unlockFromGesture();
     setSettings((prev) => ({ ...prev, bgmEnabled: !prev.bgmEnabled }));
   }, []);
 
   const toggleSfx = useCallback(() => {
+    audioRef.current?.unlockFromGesture();
     setSettings((prev) => ({ ...prev, sfxEnabled: !prev.sfxEnabled }));
   }, []);
 
   const handleRequestHint = useCallback(() => {
     setActiveHint((prev) => {
       const nextTier: HintTier = !prev ? 1 : prev.tier === 1 ? 2 : 3;
-      return getProgressiveHint(stateRef.current, nextTier);
+      return getProgressiveHint(stateRef.current, nextTier, settingsRef.current.language);
     });
     audioRef.current?.play('paper');
   }, []);
@@ -362,12 +571,19 @@ export default function App() {
   const handleJumpRoom = useCallback((roomId: RoomId) => {
     document.body.dataset.state = 'playing';
     audioRef.current?.startAmbience();
-    audioRef.current?.playFootstepForRoom(roomId);
+    const co = stateRef.current.campaignObjects;
+    const waterDrained =
+      co['room_12_pump__mech'] === 'active' ||
+      (Boolean(CAMPAIGN_ROOMS[roomId]?.mechanism?.lowersWater) &&
+        co[`${roomId}__mech`] === 'active');
+    audioRef.current?.playFootstepForRoom(roomId, { waterDrained });
     setDangerInfo({ inDanger: false, label: '', ratio: 0 });
     setInspectView(null);
     setGameState((prev) => {
+      const lang = settingsRef.current.language;
       const room = CAMPAIGN_ROOMS[roomId];
-      const lvl = getLevelMeta(room.levelId);
+      const locRoom = getLocalizedRoom(roomId, lang);
+      const locLvl = getLocalizedLevel(room.levelId, lang);
       return enterCampaignRoom(
         {
           ...prev,
@@ -377,7 +593,11 @@ export default function App() {
         },
         roomId,
         null,
-        `已傳送至【${lvl.shortName}】「${room.name}」——${room.role}。`,
+        translate(lang, 'app.jumpRoomMsg', {
+          level: locLvl.shortName,
+          room: locRoom.name,
+          role: locRoom.role,
+        }),
       );
     });
   }, []);
@@ -389,8 +609,10 @@ export default function App() {
     setDangerInfo({ inDanger: false, label: '', ratio: 0 });
     setInspectView(null);
     setGameState((prev) => {
+      const lang = settingsRef.current.language;
       const room = CAMPAIGN_ROOMS[nextRoom];
-      const lvl = getLevelMeta(room.levelId);
+      const locRoom = getLocalizedRoom(nextRoom, lang);
+      const locLvl = getLocalizedLevel(room.levelId, lang);
       return enterCampaignRoom(
         {
           ...prev,
@@ -400,7 +622,10 @@ export default function App() {
         },
         nextRoom,
         null,
-        `進入【${lvl.name}】——${room.name}。`,
+        translate(lang, 'app.enterLevelMsg', {
+          level: locLvl.name,
+          room: locRoom.name,
+        }),
       );
     });
   }, []);
@@ -415,6 +640,51 @@ export default function App() {
     }));
   }, []);
 
+  const handleOpenChapterSelect = useCallback((initialLevel?: LevelId) => {
+    audioRef.current?.play('paper');
+    setGameState((prev) => ({
+      ...prev,
+      activeModal:
+        prev.activeModal?.type === 'chapters' && !initialLevel
+          ? null
+          : { type: 'chapters', initialLevel },
+    }));
+  }, []);
+
+  const handleSelectChapter = useCallback((levelId: LevelId, roomId?: RoomId) => {
+    setAutoPlayEnabled(false);
+    setAutoPlayStepKey(null);
+    document.body.dataset.state = 'playing';
+    audioRef.current?.startAmbience();
+    const levelMeta = getLevelMeta(levelId);
+    const targetRoom =
+      roomId && levelMeta.roomIds.includes(roomId) ? roomId : levelMeta.startRoom;
+    const co = stateRef.current.campaignObjects;
+    const waterDrained =
+      co['room_12_pump__mech'] === 'active' ||
+      (Boolean(CAMPAIGN_ROOMS[targetRoom]?.mechanism?.lowersWater) &&
+        co[`${targetRoom}__mech`] === 'active');
+    audioRef.current?.playFootstepForRoom(targetRoom, { waterDrained });
+    setDangerInfo({ inDanger: false, label: '', ratio: 0 });
+    setInspectView(null);
+    setActiveHint(null);
+    setGameState((prev) => {
+      const lang = settingsRef.current.language;
+      const locRoom = getLocalizedRoom(targetRoom, lang);
+      const locLvl = getLocalizedLevel(levelId, lang);
+      return selectCampaignChapter(
+        prev,
+        levelId,
+        targetRoom,
+        translate(lang, 'app.jumpRoomMsg', {
+          level: locLvl.shortName,
+          room: locRoom.name,
+          role: locRoom.role,
+        }),
+      );
+    });
+  }, []);
+
   // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -426,7 +696,18 @@ export default function App() {
           setGameState((prev) => ({ ...prev, activeModal: null }));
           return;
         }
-        if (!s.activeModal && (e.code === 'Enter' || e.code === 'Space')) {
+        const targetEl = e.target as HTMLElement | null;
+        const onInteractiveControl = Boolean(
+          targetEl?.closest('button, a, input, select, textarea, [role="button"]'),
+        );
+        if (
+          !s.activeModal &&
+          !onInteractiveControl &&
+          !e.metaKey &&
+          !e.ctrlKey &&
+          !e.altKey &&
+          (e.code === 'Enter' || e.code === 'Space')
+        ) {
           e.preventDefault();
           startGame();
         }
@@ -448,6 +729,7 @@ export default function App() {
       }
 
       if (s.phase !== 'playing' || inspectRef.current) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
 
       if (e.code === 'KeyP' && !e.repeat) {
         setGameState((prev) => ({ ...prev, phase: 'paused', activeModal: null }));
@@ -463,6 +745,8 @@ export default function App() {
         }));
       } else if (e.code === 'KeyF' && !e.repeat) {
         toggleFlashlight();
+      } else if (e.code === 'KeyG' && !e.repeat) {
+        toggleAutoPlay();
       } else if (e.code === 'KeyH' && !e.repeat) {
         setDockCollapsed((v) => !v);
       } else if (e.key >= '1' && e.key <= '9' && !s.activeModal) {
@@ -479,7 +763,140 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [startGame, toggleSfx, handleRequestHint, toggleFlashlight]);
+  }, [startGame, toggleSfx, handleRequestHint, toggleFlashlight, toggleAutoPlay]);
+
+  // Auto-Play Mode orchestrator: walks, aims, solves puzzles, evades beams, and clears chapters
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (
+      !autoPlayEnabled ||
+      loadingInfo.loading ||
+      gameState.phase === 'title' ||
+      gameState.phase === 'paused'
+    ) {
+      engine?.setAutopilotTarget(null);
+      if (!autoPlayEnabled) setAutoPlayStepKey(null);
+      return;
+    }
+
+    if (inspectView) {
+      engine?.exitInspect();
+      return;
+    }
+
+    const action = planNextAutoPlayStep(gameState, {
+      collectRelics: autoPlayCollectRelics,
+      inDanger: dangerInfo.inDanger,
+    });
+    setAutoPlayStepKey(action.stepKey);
+
+    let timer: number | null = null;
+    const seqChanged =
+      lastAutoSeqRef.current !== gameState.messageSeq ||
+      lastAutoRoomRef.current !== gameState.currentRoom;
+    lastAutoSeqRef.current = gameState.messageSeq;
+    lastAutoRoomRef.current = gameState.currentRoom;
+
+    switch (action.kind) {
+      case 'interact_object': {
+        engine?.setAutopilotTarget(action.objectId, autoPlaySpeed, seqChanged);
+        break;
+      }
+      case 'submit_l1_keypad': {
+        engine?.setAutopilotTarget(null);
+        timer = window.setTimeout(
+          () => handleSubmitCode(action.target, action.code),
+          Math.max(120, Math.round(520 / autoPlaySpeed)),
+        );
+        break;
+      }
+      case 'submit_campaign_keypad': {
+        engine?.setAutopilotTarget(null);
+        timer = window.setTimeout(
+          () => handleSubmitCampaignCode(action.roomId, action.code),
+          Math.max(120, Math.round(520 / autoPlaySpeed)),
+        );
+        break;
+      }
+      case 'dismiss_modal': {
+        engine?.setAutopilotTarget(null);
+        timer = window.setTimeout(
+          () => setGameState((prev) => (prev.activeModal ? { ...prev, activeModal: null } : prev)),
+          Math.max(140, Math.round(700 / autoPlaySpeed)),
+        );
+        break;
+      }
+      case 'combine_items': {
+        engine?.setAutopilotTarget(null);
+        timer = window.setTimeout(
+          () => handleCombine(action.itemA, action.itemB),
+          Math.max(120, Math.round(420 / autoPlaySpeed)),
+        );
+        break;
+      }
+      case 'leave_closet': {
+        engine?.setAutopilotTarget(null);
+        timer = window.setTimeout(() => {
+          setGameState((prev) =>
+            prev.isHidingInCloset
+              ? {
+                  ...prev,
+                  isHidingInCloset: false,
+                  lastMessage: translate(settingsRef.current.language, 'app.leaveClosetMsg'),
+                  messageSeq: prev.messageSeq + 1,
+                }
+              : prev,
+          );
+        }, Math.max(120, Math.round(320 / autoPlaySpeed)));
+        break;
+      }
+      case 'continue_next_level': {
+        engine?.setAutopilotTarget(null);
+        timer = window.setTimeout(
+          () => handleContinueNextLevel(action.nextRoom),
+          Math.max(300, Math.round(1350 / autoPlaySpeed)),
+        );
+        break;
+      }
+      case 'wait_safe': {
+        engine?.setAutopilotTarget(null);
+        break;
+      }
+      case 'complete': {
+        engine?.setAutopilotTarget(null);
+        setAutoPlayEnabled(false);
+        break;
+      }
+    }
+
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [
+    autoPlayEnabled,
+    autoPlaySpeed,
+    autoPlayCollectRelics,
+    dangerInfo.inDanger,
+    loadingInfo.loading,
+    inspectView,
+    gameState.phase,
+    gameState.currentRoom,
+    gameState.activeModal,
+    gameState.isHidingInCloset,
+    gameState.messageSeq,
+    gameState.objects,
+    gameState.campaignObjects,
+    gameState.inventory,
+    gameState.campaignItems,
+    gameState.collectibles,
+    gameState.placedCollectibles,
+    gameState.endingType,
+    gameState.victorySnapshot,
+    handleSubmitCode,
+    handleSubmitCampaignCode,
+    handleCombine,
+    handleContinueNextLevel,
+  ]);
 
   const handleVirtualMove = useCallback((fwd: number, strafe: number) => {
     engineRef.current?.setVirtualMove(fwd, strafe);
@@ -501,150 +918,206 @@ export default function App() {
     engineRef.current?.adjustInspectZoom(deltaFov);
   }, []);
 
+  const currentLang = settings.language;
+
   return (
-    <main
-      data-inspecting={inspectView ? inspectView.spec.id : ''}
-      className="relative w-screen h-[100dvh] overflow-hidden bg-[#121413] touch-none"
+    <I18nProvider
+      lang={currentLang}
+      onChangeLang={(language) => updateSettings({ language })}
     >
-      {/* Isolated WebGL canvas mount — never re-mounted by HUD updates */}
-      <div
-        ref={mountRef}
-        data-testid="prison-viewport"
-        data-room={gameState.currentRoom}
-        className="w-full h-full touch-none"
-      />
-
-      {/* Atmospheric Chapter Transition / Error Recovery Overlay (v7 Section 5.4) */}
-      {loadingInfo.loading && (
+      <main
+        data-inspecting={inspectView ? inspectView.spec.id : ''}
+        data-lang={currentLang}
+        data-autoplay={autoPlayEnabled ? 'on' : 'off'}
+        className="relative w-screen h-[100dvh] overflow-hidden bg-[#121413] touch-none"
+      >
+        {/* Isolated WebGL canvas mount — never re-mounted by HUD updates */}
         <div
-          data-testid="scene-loading-overlay"
-          className="fixed inset-0 z-30 flex items-center justify-center bg-[#0f1311]/92 p-6 pointer-events-auto"
-        >
-          <div className="max-w-sm w-full bg-[#161a18] border border-[#4c524d] p-5 text-center text-[#e6e1d5] shadow-2xl">
-            <div className="flex justify-center mb-3">
-              <svg
-                viewBox="0 0 36 36"
-                className={`w-8 h-8 text-[#cfa25a] ${loadingInfo.error ? '' : 'animate-spin'}`}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.4"
-                aria-hidden="true"
-              >
-                <circle cx="18" cy="18" r="14" strokeOpacity="0.22" />
-                <path d="M18 4 A14 14 0 0 1 32 18" strokeLinecap="round" />
-              </svg>
-            </div>
-            <div className="font-display-serif text-base font-semibold tracking-wider">
-              {loadingInfo.label || '正在切換場景……'}
-            </div>
-            {loadingInfo.error ? (
-              <div className="mt-3 flex flex-col items-center gap-3">
-                <p className="text-xs text-[#e0937a] leading-relaxed">{loadingInfo.error}</p>
-                <button
-                  type="button"
-                  onClick={() => engineRef.current?.retryLoadCurrentRoom()}
-                  className="min-h-[44px] px-5 bg-[#7a452b] hover:bg-[#915436] border border-[#b57b59] text-xs text-[#f5efe4] flex items-center gap-2 cursor-pointer"
-                >
-                  <RetryIcon />
-                  <span>重新載入場景</span>
-                </button>
+          ref={mountRef}
+          data-testid="prison-viewport"
+          data-room={gameState.currentRoom}
+          className="w-full h-full touch-none"
+        />
+
+        {/* Atmospheric Chapter Transition / Error Recovery Overlay */}
+        {loadingInfo.loading && (
+          <div
+            data-testid="scene-loading-overlay"
+            role={loadingInfo.error ? 'alert' : 'status'}
+            aria-live={loadingInfo.error ? 'assertive' : 'polite'}
+            className="fixed inset-0 z-30 flex items-center justify-center bg-[#0d110f]/92 p-6 pointer-events-auto"
+          >
+            <div className="relative max-w-sm w-full archival-plate-brass p-6 text-center text-[#eee8da]">
+              <CornerBrackets size={10} color="#d4aa5e" rivets inset={3} />
+              <div className="flex justify-center mb-3.5">
+                <LoadingEscapementSvg error={Boolean(loadingInfo.error)} className="w-10 h-10" />
               </div>
-            ) : (
-              <p className="mt-1.5 text-xs text-[#a5a094]">
-                正在載入章節建模、獨立狀態變體與環境音場……
-              </p>
-            )}
+              <div className="font-display-serif text-base sm:text-lg font-semibold text-[#f7f1e3]">
+                {loadingInfo.label
+                  ? localizeDynamicText(loadingInfo.label, currentLang)
+                  : translate(currentLang, 'app.loadingSwitch')}
+              </div>
+              <BrassRule compact className="my-2.5 max-w-[140px] mx-auto" />
+              {loadingInfo.error ? (
+                <div className="mt-3 flex flex-col items-center gap-3">
+                  <p className="text-xs text-[#e89c82] prose-archival">
+                    {localizeDynamicText(loadingInfo.error, currentLang)}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.retryLoadCurrentRoom()}
+                    className="min-h-[44px] px-5 archival-cta text-xs text-[#fbf5e8] flex items-center gap-2 cursor-pointer"
+                  >
+                    <RetryIcon />
+                    <span>{translate(currentLang, 'app.retryLoad')}</span>
+                  </button>
+                </div>
+              ) : (
+                <p className="text-xs text-[#b5afa0]">
+                  {translate(currentLang, 'app.loadingDetail')}
+                </p>
+              )}
+            </div>
           </div>
-        </div>
-      )}
-
-      {gameState.phase === 'title' && (
-        <TitleOverlay
-          onStart={startGame}
-          onOpenCampaignMap={() => handleOpenNotebook('map')}
-          hasSavedProgress={hasSavedProgress}
-          onContinueSaved={continueSavedGame}
-          bgmEnabled={settings.bgmEnabled}
-          sfxEnabled={settings.sfxEnabled}
-          onToggleBgm={toggleBgm}
-          onToggleSfx={toggleSfx}
-        />
-      )}
-
-      {gameState.phase === 'playing' && (
-        <GameHud
-          state={gameState}
-          hoverTarget={hoverTarget}
-          settings={settings}
-          activeHint={activeHint}
-          dangerInfo={dangerInfo}
-          dockCollapsed={dockCollapsed}
-          isInspecting={inspectView !== null}
-          onToggleDock={() => setDockCollapsed((v) => !v)}
-          onToggleBgm={toggleBgm}
-          onToggleSfx={toggleSfx}
-          onRequestHint={handleRequestHint}
-          onDismissHint={() => setActiveHint(null)}
-          onToggleFlashlight={toggleFlashlight}
-          onOpenNotebook={handleOpenNotebook}
-          onPause={() =>
-            setGameState((prev) => ({ ...prev, phase: 'paused', activeModal: null }))
-          }
-          onSelectItem={(itemId) =>
-            setGameState((prev) => ({ ...prev, selectedItem: itemId, selectedCampaignItem: null }))
-          }
-          onSelectCampaignItem={(itemId) =>
-            setGameState((prev) => ({ ...prev, selectedCampaignItem: itemId, selectedItem: null }))
-          }
-          onCombineItems={handleCombine}
-          onJumpRoom={handleJumpRoom}
-          onLeaveCloset={() =>
-            setGameState((prev) => ({
-              ...prev,
-              isHidingInCloset: false,
-              lastMessage: '你從木壁櫥走了出來。',
-              messageSeq: prev.messageSeq + 1,
-            }))
-          }
-          onVirtualMove={handleVirtualMove}
-          onInteractCenter={handleInteractCenter}
-          onInspectCenter={handleInspectCenter}
-        />
-      )}
-
-      <Suspense fallback={null}>
-        {gameState.phase === 'playing' && inspectView && (
-          <InspectOverlay
-            inspectView={inspectView}
-            onExitInspect={handleExitInspect}
-            onZoom={handleInspectZoom}
-          />
         )}
 
-        {gameState.activeModal && (
-          <InspectModal
-            modal={gameState.activeModal}
-            state={gameState}
-            onClose={() => setGameState((prev) => ({ ...prev, activeModal: null }))}
-            onSubmitCode={handleSubmitCode}
-            onSubmitCampaignCode={handleSubmitCampaignCode}
-            onJumpRoom={handleJumpRoom}
-          />
-        )}
-
-        {(gameState.phase === 'paused' || gameState.phase === 'gameover') && (
-          <StatusModal
-            state={gameState}
-            settings={settings}
-            onUpdateSettings={updateSettings}
-            onResume={() => setGameState((prev) => ({ ...prev, phase: 'playing' }))}
-            onRestart={restartGame}
-            onReturnTitle={returnTitle}
-            onContinueNextLevel={handleContinueNextLevel}
+        {gameState.phase === 'title' && (
+          <TitleOverlay
+            onStart={startGame}
+            onStartAutoPlay={startAutoPlay}
+            onOpenChapterSelect={handleOpenChapterSelect}
             onOpenCampaignMap={() => handleOpenNotebook('map')}
+            hasSavedProgress={hasSavedProgress}
+            onContinueSaved={continueSavedGame}
+            bgmEnabled={settings.bgmEnabled}
+            sfxEnabled={settings.sfxEnabled}
+            onToggleBgm={toggleBgm}
+            onToggleSfx={toggleSfx}
           />
         )}
-      </Suspense>
-    </main>
+
+        {gameState.phase === 'playing' && (
+          <GameHud
+            state={gameState}
+            hoverTarget={hoverTarget}
+            headingDeg={headingDeg}
+            settings={settings}
+            activeHint={activeHint}
+            dangerInfo={dangerInfo}
+            dockCollapsed={dockCollapsed}
+            isInspecting={inspectView !== null}
+            autoPlayEnabled={autoPlayEnabled}
+            autoPlaySpeed={autoPlaySpeed}
+            autoPlayCollectRelics={autoPlayCollectRelics}
+            autoPlayStepKey={autoPlayStepKey}
+            onToggleAutoPlay={toggleAutoPlay}
+            onChangeAutoPlaySpeed={(spd) => updateSettings({ autoPlaySpeed: spd })}
+            onToggleAutoPlayRelics={() =>
+              updateSettings({ autoPlayCollectRelics: !settings.autoPlayCollectRelics })
+            }
+            onToggleDock={() => setDockCollapsed((v) => !v)}
+            onToggleBgm={toggleBgm}
+            onToggleSfx={toggleSfx}
+            onRequestHint={handleRequestHint}
+            onDismissHint={() => setActiveHint(null)}
+            onToggleFlashlight={toggleFlashlight}
+            onOpenChapterSelect={handleOpenChapterSelect}
+            onOpenNotebook={handleOpenNotebook}
+            onPause={() =>
+              setGameState((prev) => ({ ...prev, phase: 'paused', activeModal: null }))
+            }
+            onSelectItem={(itemId) =>
+              setGameState((prev) => ({ ...prev, selectedItem: itemId, selectedCampaignItem: null }))
+            }
+            onSelectCampaignItem={(itemId) =>
+              setGameState((prev) => ({ ...prev, selectedCampaignItem: itemId, selectedItem: null }))
+            }
+            onCombineItems={handleCombine}
+            onJumpRoom={handleJumpRoom}
+            onLeaveCloset={() => {
+              audioRef.current?.play('wood_open');
+              setGameState((prev) => ({
+                ...prev,
+                isHidingInCloset: false,
+                lastMessage: translate(settingsRef.current.language, 'app.leaveClosetMsg'),
+                messageSeq: prev.messageSeq + 1,
+              }));
+            }}
+            onVirtualMove={handleVirtualMove}
+            onInteractCenter={handleInteractCenter}
+            onInspectCenter={handleInspectCenter}
+          />
+        )}
+
+        {gameState.phase === 'playing' &&
+          chapterArrival &&
+          !loadingInfo.loading &&
+          !inspectView &&
+          !gameState.activeModal && (
+            <ChapterArrivalBanner
+              arrival={chapterArrival.spec}
+              exiting={chapterArrival.exiting}
+            />
+          )}
+
+        <Suspense fallback={null}>
+          {gameState.phase === 'playing' && inspectView && (
+            <InspectOverlay
+              inspectView={inspectView}
+              onExitInspect={handleExitInspect}
+              onZoom={handleInspectZoom}
+            />
+          )}
+
+          {gameState.activeModal?.type === 'chapters' && (
+            <ChapterSelectModal
+              state={gameState}
+              initialLevel={gameState.activeModal.initialLevel}
+              onSelectChapter={handleSelectChapter}
+              onClose={() => setGameState((prev) => ({ ...prev, activeModal: null }))}
+              onPlayUiSfx={(sfxId) => {
+                audioRef.current?.play(sfxId);
+              }}
+            />
+          )}
+
+          {gameState.activeModal && gameState.activeModal.type !== 'chapters' && (
+            <InspectModal
+              modal={gameState.activeModal}
+              state={gameState}
+              onClose={() => setGameState((prev) => ({ ...prev, activeModal: null }))}
+              onSubmitCode={handleSubmitCode}
+              onSubmitCampaignCode={handleSubmitCampaignCode}
+              onJumpRoom={handleJumpRoom}
+              onAuditionMusicTrack={(trackId) => audioRef.current?.auditionMusicTrack(trackId)}
+              onAuditionAmbienceBed={(presetId) => audioRef.current?.auditionAmbienceBed(presetId)}
+              onAuditionSfx={(sfxId) => {
+                audioRef.current?.startAmbience();
+                audioRef.current?.play(sfxId);
+              }}
+              onPlayUiSfx={(sfxId) => {
+                audioRef.current?.play(sfxId);
+              }}
+            />
+          )}
+
+          {(gameState.phase === 'paused' || gameState.phase === 'gameover') && !gameState.activeModal && (
+            <StatusModal
+              state={gameState}
+              settings={settings}
+              autoPlayEnabled={autoPlayEnabled}
+              onToggleAutoPlay={toggleAutoPlay}
+              onUpdateSettings={updateSettings}
+              onResume={() => setGameState((prev) => ({ ...prev, phase: 'playing' }))}
+              onRestart={restartGame}
+              onReturnTitle={returnTitle}
+              onContinueNextLevel={handleContinueNextLevel}
+              onOpenChapterSelect={handleOpenChapterSelect}
+              onOpenCampaignMap={() => handleOpenNotebook('map')}
+            />
+          )}
+        </Suspense>
+      </main>
+    </I18nProvider>
   );
 }

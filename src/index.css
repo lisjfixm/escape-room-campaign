@@ -1,5 +1,66 @@
 @import "tailwindcss";
 
+:root,
+:root[lang="zh-Hant"] {
+  --font-emblem: "Cinzel", "Cactus Classical Serif", "Chiron Sung HK", "Songti TC", Georgia, serif;
+  --font-serif: "Cormorant Garamond", "Chiron Sung HK", "Songti TC", Georgia, serif;
+  --font-prose: "Cormorant Garamond", "LXGW WenKai TC", "Chiron Sung HK", "Songti TC", serif;
+  --font-sans: "Manrope", "Chiron Hei HK", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  --tracking-emblem: 0.12em;
+  --tracking-display: 0.08em;
+  --tracking-kicker: 0.18em;
+  --tracking-cta: 0.14em;
+  --tracking-ui: 0.02em;
+  --tracking-prose: 0.03em;
+  --leading-prose: 1.82;
+}
+
+:root[lang="zh-Hans"] {
+  --font-emblem: "Cinzel", "ZCOOL XiaoWei", "Noto Serif SC", "Songti SC", Georgia, serif;
+  --font-serif: "Cormorant Garamond", "Noto Serif SC", "Songti SC", Georgia, serif;
+  --font-prose: "Cormorant Garamond", "Noto Serif SC", "Songti SC", serif;
+  --font-sans: "Manrope", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  --tracking-emblem: 0.11em;
+  --tracking-display: 0.07em;
+  --tracking-kicker: 0.16em;
+  --tracking-cta: 0.13em;
+  --tracking-ui: 0.02em;
+  --tracking-prose: 0.025em;
+  --leading-prose: 1.8;
+}
+
+:root[lang="en"] {
+  --font-emblem: "Cinzel", "Cormorant Garamond", Georgia, serif;
+  --font-serif: "Cormorant Garamond", Georgia, serif;
+  --font-prose: "Source Serif 4", "Cormorant Garamond", Georgia, serif;
+  --font-sans: "Manrope", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  --tracking-emblem: 0.06em;
+  --tracking-display: 0.02em;
+  --tracking-kicker: 0.12em;
+  --tracking-cta: 0.05em;
+  --tracking-ui: 0.01em;
+  --tracking-prose: 0.005em;
+  --leading-prose: 1.68;
+}
+
+:root[lang="ja"] {
+  --font-emblem: "Cinzel", "Shippori Mincho B1", "Hiragino Mincho ProN", Georgia, serif;
+  --font-serif: "Shippori Mincho B1", "Cormorant Garamond", "Hiragino Mincho ProN", Georgia, serif;
+  --font-prose: "Shippori Mincho B1", "Hiragino Mincho ProN", Georgia, serif;
+  --font-sans: "Manrope", "Zen Kaku Gothic New", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  --tracking-emblem: 0.1em;
+  --tracking-display: 0.075em;
+  --tracking-kicker: 0.16em;
+  --tracking-cta: 0.11em;
+  --tracking-ui: 0.02em;
+  --tracking-prose: 0.025em;
+  --leading-prose: 1.84;
+}
+
 @layer base {
   html,
   body,
@@ -12,18 +73,294 @@
     overscroll-behavior: none;
     background-color: #121413;
     color: #d6d2c8;
-    font-family: "Noto Sans TC", system-ui, -apple-system, sans-serif;
+    font-family: var(--font-sans);
+    letter-spacing: var(--tracking-ui);
+    font-optical-sizing: auto;
+    font-kerning: normal;
+    font-feature-settings: "kern" 1, "liga" 1;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  :root[lang="ja"] body {
+    font-feature-settings: "kern" 1, "liga" 1, "palt" 1;
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  a:focus-visible,
+  [role="button"]:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid #d9b26f;
+    outline-offset: 2px;
   }
 }
 
+.font-display-emblem {
+  font-family: var(--font-emblem);
+  letter-spacing: var(--tracking-emblem);
+  text-wrap: balance;
+  font-optical-sizing: auto;
+  font-synthesis-weight: none;
+}
+
+:root[lang="zh-Hant"] .font-display-emblem,
+:root[lang="zh-Hans"] .font-display-emblem {
+  font-weight: 400;
+}
+
 .font-display-serif {
-  font-family: "Noto Serif TC", Georgia, serif;
+  font-family: var(--font-serif);
+  letter-spacing: var(--tracking-display);
+  text-wrap: balance;
+  font-optical-sizing: auto;
 }
 
 .font-mono-tabular {
-  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
-  font-variant-numeric: tabular-nums;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums lining-nums;
+  letter-spacing: 0.015em;
+}
+
+.tracking-kicker {
+  letter-spacing: var(--tracking-kicker);
+}
+
+.tracking-cta {
+  letter-spacing: var(--tracking-cta);
+}
+
+.prose-archival {
+  font-family: var(--font-prose);
+  letter-spacing: var(--tracking-prose);
+  line-height: var(--leading-prose);
+  font-optical-sizing: auto;
+}
+
+/* ============================================================================
+   DIEGETIC CAST-IRON & OXIDIZED-BRASS ARCHIVAL UI MATERIAL SYSTEM
+   Zero backdrop-filter (WebGL-safe); layered bevels, hairlines, and paper grain
+   ============================================================================ */
+
+.archival-plate {
+  background: linear-gradient(180deg, rgba(24, 29, 26, 0.96) 0%, rgba(15, 19, 17, 0.97) 100%);
+  border: 1px solid #484e48;
+  box-shadow:
+    inset 0 1px 0 rgba(236, 220, 188, 0.1),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.72),
+    0 14px 36px rgba(0, 0, 0, 0.62);
+}
+
+.archival-plate-brass {
+  background: linear-gradient(180deg, rgba(29, 27, 21, 0.97) 0%, rgba(17, 17, 14, 0.98) 100%);
+  border: 1px solid #8a7043;
+  box-shadow:
+    inset 0 1px 0 rgba(245, 222, 168, 0.16),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.78),
+    0 18px 44px rgba(0, 0, 0, 0.72);
+}
+
+.archival-well {
+  background: linear-gradient(180deg, rgba(10, 13, 12, 0.94) 0%, rgba(15, 19, 17, 0.92) 100%);
+  border: 1px solid #2e3430;
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.68),
+    inset 0 -1px 0 rgba(226, 214, 190, 0.06);
+}
+
+.archival-cta {
+  background: linear-gradient(180deg, #a15837 0%, #824226 52%, #6e361e 100%);
+  border: 1px solid #cf9268;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 229, 192, 0.3),
+    inset 0 -2px 0 rgba(36, 14, 6, 0.58),
+    0 6px 18px rgba(0, 0, 0, 0.45);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 140ms ease, border-color 140ms ease;
+}
+
+.archival-cta:hover {
+  background: linear-gradient(180deg, #b36440 0%, #924c2d 55%, #7c3f24 100%);
+  border-color: #e4ab82;
+}
+
+.archival-cta:active {
+  transform: translateY(1px);
+  box-shadow:
+    inset 0 2px 4px rgba(24, 9, 4, 0.62),
+    0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+.archival-btn {
+  background: linear-gradient(180deg, rgba(31, 37, 34, 0.95) 0%, rgba(20, 25, 22, 0.96) 100%);
+  border: 1px solid #4c534e;
+  box-shadow:
+    inset 0 1px 0 rgba(235, 225, 200, 0.09),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.65),
+    0 4px 12px rgba(0, 0, 0, 0.35);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+
+.archival-btn:hover {
+  background: linear-gradient(180deg, rgba(42, 50, 46, 0.96) 0%, rgba(28, 34, 30, 0.97) 100%);
+  border-color: #7c745d;
+  color: #f4eee0;
+}
+
+.archival-btn:active {
+  transform: translateY(1px);
+}
+
+.archival-btn-brass {
+  background: linear-gradient(180deg, #5c4629 0%, #44331d 100%);
+  border: 1px solid #cfa359;
+  box-shadow:
+    inset 0 1px 0 rgba(252, 232, 184, 0.24),
+    inset 0 -1px 0 rgba(26, 18, 8, 0.72),
+    0 4px 14px rgba(0, 0, 0, 0.42);
+}
+
+.archival-btn-brass:hover {
+  background: linear-gradient(180deg, #6d5331 0%, #523e24 100%);
+  border-color: #e3bb72;
+}
+
+.archival-key-cap {
+  background: linear-gradient(180deg, #433c2e 0%, #2d281f 68%, #221e17 100%);
+  border: 1px solid #8a774f;
+  box-shadow:
+    inset 0 1px 0 rgba(250, 233, 192, 0.24),
+    inset 0 -2px 0 rgba(16, 13, 8, 0.8),
+    0 3px 6px rgba(0, 0, 0, 0.55);
+  transition: transform 90ms ease, border-color 120ms ease;
+}
+
+.archival-key-cap:hover {
+  background: linear-gradient(180deg, #544b39 0%, #3a3326 68%, #2c271d 100%);
+  border-color: #bfa36a;
+}
+
+.archival-key-cap:active {
+  transform: translateY(1.5px);
+  box-shadow:
+    inset 0 2px 5px rgba(10, 8, 5, 0.75),
+    0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+/* Aged Evidence Parchment Dossier Sheet */
+.archival-paper {
+  position: relative;
+  background-color: #d0c3a1;
+  background-image:
+    radial-gradient(ellipse at 50% 45%, rgba(244, 235, 208, 0.42) 0%, rgba(168, 146, 104, 0.28) 76%, rgba(114, 93, 58, 0.46) 100%),
+    repeating-linear-gradient(
+      180deg,
+      transparent 0px,
+      transparent 27px,
+      rgba(94, 77, 48, 0.13) 27px,
+      rgba(94, 77, 48, 0.13) 28px
+    );
+  border: 1px solid #857452;
+  box-shadow:
+    inset 0 0 24px rgba(74, 56, 30, 0.24),
+    inset 0 1px 0 rgba(255, 248, 228, 0.52),
+    0 8px 20px rgba(0, 0, 0, 0.45);
+}
+
+/* Phosphor-green Nixie / Industrial LCD Readout */
+.archival-lcd {
+  background: linear-gradient(180deg, #090e0b 0%, #0e1611 55%, #090e0b 100%);
+  border: 1px solid #3c473e;
+  box-shadow:
+    inset 0 3px 10px rgba(0, 0, 0, 0.85),
+    inset 0 0 14px rgba(132, 198, 138, 0.08),
+    0 1px 0 rgba(226, 212, 180, 0.08);
+}
+
+/* Custom Machined Brass Range Sliders */
+.archival-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  background: linear-gradient(180deg, #0c0f0e 0%, #191e1b 100%);
+  border: 1px solid #3c433e;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.8);
+}
+
+.archival-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 18px;
+  background: linear-gradient(180deg, #e0bd75 0%, #b58c44 55%, #84632c 100%);
+  border: 1px solid #f5dfb0;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.55),
+    0 2px 6px rgba(0, 0, 0, 0.65);
+  cursor: pointer;
+}
+
+.archival-range::-moz-range-thumb {
+  width: 16px;
+  height: 18px;
+  border-radius: 0;
+  background: linear-gradient(180deg, #e0bd75 0%, #b58c44 55%, #84632c 100%);
+  border: 1px solid #f5dfb0;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.55),
+    0 2px 6px rgba(0, 0, 0, 0.65);
+  cursor: pointer;
+}
+
+.archival-range:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+/* Subtle slow rotation for active clockwork escapement indicator */
+@keyframes archival-spin-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-archival-spin {
+  animation: archival-spin-slow 6s linear infinite;
+}
+
+@keyframes archival-shake {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-5px);
+  }
+  40% {
+    transform: translateX(5px);
+  }
+  65% {
+    transform: translateX(-3px);
+  }
+  85% {
+    transform: translateX(2px);
+  }
+}
+
+.animate-archival-shake {
+  animation: archival-shake 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-archival-spin,
+  .animate-archival-shake {
+    animation: none;
+  }
 }
 
 .no-scrollbar {
@@ -39,11 +376,11 @@
   width: 6px;
 }
 .prison-scroll::-webkit-scrollbar-track {
-  background: #171a18;
+  background: #141816;
 }
 .prison-scroll::-webkit-scrollbar-thumb {
-  background: #3d423e;
+  background: #4a4538;
 }
 .prison-scroll::-webkit-scrollbar-thumb:hover {
-  background: #5c635d;
+  background: #7c6844;
 }

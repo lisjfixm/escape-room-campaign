@@ -1,30 +1,53 @@
-import React from 'react';
-import { GameState, RoomId } from '../game/types';
-import { CAMPAIGN_ROOMS, getLevelMeta } from '../game/campaignData';
+import React, { useRef } from 'react';
+import { GameState, LevelId, RoomId } from '../game/types';
+import { CAMPAIGN_ROOMS } from '../game/campaignData';
 import { QualityTier, UserSettings } from '../game/settings';
+import { useI18n } from '../game/i18nContext';
+import { ChaptersIcon } from './Icons';
+import { LanguageSwitcher } from './LanguageSwitcher';
+import { useModalFocusTrap } from './useModalFocusTrap';
+import {
+  ArchivalSealSvg,
+  BrassRule,
+  CornerBrackets,
+  KeyCap,
+  RelicSocketStrip,
+} from './UiOrnament';
 
 interface StatusModalProps {
   state: GameState;
   settings: UserSettings;
+  autoPlayEnabled?: boolean;
+  onToggleAutoPlay?: () => void;
   onUpdateSettings: (patch: Partial<UserSettings>) => void;
   onResume: () => void;
   onRestart: () => void;
   onReturnTitle: () => void;
   onContinueNextLevel: (nextRoom: RoomId) => void;
+  onOpenChapterSelect: (initialLevel?: LevelId) => void;
   onOpenCampaignMap: () => void;
 }
 
 export const StatusModal: React.FC<StatusModalProps> = ({
   state,
   settings,
+  autoPlayEnabled = false,
+  onToggleAutoPlay,
   onUpdateSettings,
   onResume,
   onRestart,
   onReturnTitle,
   onContinueNextLevel,
+  onOpenChapterSelect,
   onOpenCampaignMap,
 }) => {
-  if (state.phase !== 'paused' && state.phase !== 'gameover') return null;
+  const { t, levelText, roomText } = useI18n();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const isOpen = state.phase === 'paused' || state.phase === 'gameover';
+
+  useModalFocusTrap(dialogRef, isOpen, state.phase);
+
+  if (!isOpen) return null;
 
   const formatTime = (sec: number) => {
     const m = Math.floor(sec / 60);
@@ -33,78 +56,125 @@ export const StatusModal: React.FC<StatusModalProps> = ({
   };
 
   const roomSpec = CAMPAIGN_ROOMS[state.currentRoom];
-  const levelMeta = getLevelMeta(roomSpec.levelId);
+  const locLevel = levelText(roomSpec.levelId);
+  const locRoom = roomText(state.currentRoom);
+  const roomsRatio = Math.min(100, Math.round((state.visitedRooms.length / 47) * 100));
 
   if (state.phase === 'paused') {
     const qualityOptions: Array<{ id: QualityTier; label: string }> = [
-      { id: 'auto', label: '自動' },
-      { id: 'high', label: '高畫質' },
-      { id: 'low', label: '省電流暢' },
+      { id: 'auto', label: t('status.qualityAuto') },
+      { id: 'high', label: t('status.qualityHigh') },
+      { id: 'low', label: t('status.qualityLow') },
     ];
 
     return (
       <div
-        className="fixed inset-0 z-30 flex items-center justify-center bg-black/80 p-4"
+        className="fixed inset-0 z-30 flex items-center justify-center bg-black/82 p-4"
         role="dialog"
         aria-modal="true"
-        aria-label="遊戲已暫停與設定"
+        aria-label={t('status.pauseDialogAria')}
       >
-        <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto prison-scroll bg-[#161917] border border-[#4c514d] p-5 sm:p-7 text-[#e6e1d5] shadow-2xl">
-          <div className="text-xs text-[#d6ae63] tracking-[0.14em]">
-            {levelMeta.name} · {roomSpec.name}
+        <div
+          ref={dialogRef}
+          tabIndex={-1}
+          className="relative w-full max-w-lg max-h-[92dvh] overflow-y-auto prison-scroll archival-plate p-5 sm:p-6 text-[#eee8da] focus:outline-none"
+        >
+          <CornerBrackets size={11} color="#c29b57" rivets inset={4} />
+
+          <div className="text-xs text-[#dfb66b] tracking-kicker">
+            {locLevel.name} · {locRoom.name}
           </div>
-          <h2 className="font-display-serif text-xl sm:text-2xl font-bold mt-1">
-            遊戲已暫停
+          <h2 className="font-display-emblem text-xl sm:text-2xl font-semibold mt-0.5 text-[#f6efe0]">
+            {t('status.pausedTitle')}
           </h2>
 
-          <div className="mt-4 grid grid-cols-3 gap-2 text-center">
-            <div className="bg-[#1e2220] border border-[#343936] p-2.5">
-              <div className="text-[11px] text-[#aba69a]">已耗時間</div>
-              <div className="font-mono-tabular text-base font-semibold mt-0.5 text-[#efe8d8]">
+          <BrassRule compact className="mt-2.5" />
+
+          {/* 3 Recessed Field Telemetry Readouts */}
+          <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+            <div className="archival-well p-2 flex flex-col justify-between">
+              <div className="text-[11px] text-[#aba69a]">{t('status.statTime')}</div>
+              <div className="font-mono-tabular text-base font-semibold mt-0.5 text-[#f5eedc]">
                 {formatTime(state.elapsedSeconds)}
               </div>
             </div>
-            <div className="bg-[#1e2220] border border-[#343936] p-2.5">
-              <div className="text-[11px] text-[#aba69a]">已探索房間</div>
-              <div className="font-mono-tabular text-base font-semibold mt-0.5 text-[#ddb269]">
-                {state.visitedRooms.length} / 47
+            <div className="archival-well p-2 flex flex-col justify-between">
+              <div className="text-[11px] text-[#aba69a]">{t('status.statRooms')}</div>
+              <div className="font-mono-tabular text-base font-semibold mt-0.5 text-[#e3b868]">
+                {state.visitedRooms.length}/47
+              </div>
+              <div aria-hidden="true" className="mt-1 h-[2px] w-full bg-[#242a26] overflow-hidden">
+                <div
+                  className="h-full bg-[#cfa255] origin-left"
+                  style={{ transform: `scaleX(${roomsRatio / 100})` }}
+                />
               </div>
             </div>
-            <div className="bg-[#1e2220] border border-[#343936] p-2.5">
-              <div className="text-[11px] text-[#aba69a]">隱藏證物</div>
-              <div className="font-mono-tabular text-base font-semibold mt-0.5 text-[#e6c87e]">
-                {state.collectibles.length} / 6
+            <div className="archival-well p-2 flex flex-col justify-between items-center">
+              <div className="text-[11px] text-[#aba69a]">{t('status.statRelics')}</div>
+              <div className="font-mono-tabular text-base font-semibold mt-0.5 text-[#eccd82]">
+                {state.collectibles.length}/6
               </div>
+              <RelicSocketStrip foundCount={state.collectibles.length} className="mt-0.5" />
             </div>
           </div>
 
-          {/* Audio, BGM, Sensitivity & Graphics Quality Settings (v7 Section 4.4 / 7.3) */}
-          <div className="mt-5 p-3.5 bg-[#1b201d] border border-[#373d39] flex flex-col gap-3.5">
-            <div className="text-xs font-semibold text-[#d9bc82] tracking-wider">
-              音效、配樂與操控設定
+          {/* Language, Audio, BGM, Sensitivity & Graphics Quality Settings */}
+          <div className="mt-3 p-3.5 archival-well flex flex-col gap-2.5">
+            <div className="text-xs font-semibold text-[#e0c184] tracking-kicker">
+              {t('status.settingsHeading')}
             </div>
 
-            {/* BGM Toggle + Slider */}
-            <div className="flex flex-col gap-1.5">
+            {/* Language Selector */}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs pb-2 border-b border-[#29302c]">
+              <span className="text-[#e0dacb]">{t('lang.label')}</span>
+              <LanguageSwitcher compact />
+            </div>
+
+            {/* Auto-Play Mode Toggle */}
+            {onToggleAutoPlay && (
+              <div className="flex items-center justify-between gap-2 text-xs pb-2 border-b border-[#29302c]">
+                <span className="text-[#e0dacb]">{t('autoplay.statusToggleLabel')}</span>
+                <button
+                  type="button"
+                  data-testid="settings-autoplay-toggle"
+                  aria-pressed={autoPlayEnabled}
+                  onClick={onToggleAutoPlay}
+                  className={`min-h-[44px] sm:min-h-[34px] px-3 border text-[11px] cursor-pointer transition-colors ${
+                    autoPlayEnabled
+                      ? 'bg-[#223d2d] border-[#6cb788] text-[#eef9f1]'
+                      : 'archival-btn text-[#a5a094]'
+                  }`}
+                >
+                  {autoPlayEnabled ? t('status.toggleOn') : t('status.volumeOff')}
+                </button>
+              </div>
+            )}
+
+            {/* BGM Toggle + Machined Brass Slider */}
+            <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2 text-xs">
-                <label htmlFor="bgm-vol-slider" className="text-[#dcd6c8]">
-                  章節配樂（BGM）
+                <label htmlFor="bgm-vol-slider" className="text-[#e0dacb]">
+                  {t('status.bgmLabel')}
                 </label>
                 <div className="flex items-center gap-2">
-                  <span className="font-mono-tabular text-[11px] text-[#b4afa2]">
-                    {settings.bgmEnabled ? `${Math.round(settings.bgmVolume * 100)}%` : '已關閉'}
+                  <span className="font-mono-tabular text-[11px] text-[#c2bba9]">
+                    {settings.bgmEnabled
+                      ? `${Math.round(settings.bgmVolume * 100)}%`
+                      : t('status.volumeOff')}
                   </span>
                   <button
                     type="button"
                     data-testid="settings-bgm-toggle"
+                    aria-pressed={settings.bgmEnabled}
                     onClick={() => onUpdateSettings({ bgmEnabled: !settings.bgmEnabled })}
-                    className={`min-h-[34px] px-2.5 border text-[11px] cursor-pointer transition-colors ${
+                    className={`min-h-[44px] sm:min-h-[32px] px-2.5 text-[11px] cursor-pointer transition-colors ${
                       settings.bgmEnabled
-                        ? 'bg-[#4f3d28] border-[#c79d52] text-[#f5ebd6]'
-                        : 'bg-[#151816] border-[#3d423e] text-[#9b968a]'
+                        ? 'archival-btn-brass text-[#faf0d9]'
+                        : 'archival-btn text-[#9b968a]'
                     }`}
                   >
-                    {settings.bgmEnabled ? '開啟' : '靜音'}
+                    {settings.bgmEnabled ? t('status.toggleOn') : t('status.toggleMuted')}
                   </button>
                 </div>
               </div>
@@ -114,33 +184,41 @@ export const StatusModal: React.FC<StatusModalProps> = ({
                 min={0}
                 max={100}
                 value={Math.round(settings.bgmVolume * 100)}
+                aria-valuetext={
+                  settings.bgmEnabled
+                    ? `${Math.round(settings.bgmVolume * 100)}%`
+                    : t('status.volumeOff')
+                }
                 disabled={!settings.bgmEnabled}
                 onChange={(e) => onUpdateSettings({ bgmVolume: Number(e.target.value) / 100 })}
-                className="w-full accent-[#c79d52] cursor-pointer disabled:opacity-40"
+                className="w-full archival-range cursor-pointer"
               />
             </div>
 
-            {/* SFX & Ambience Toggle + Slider */}
-            <div className="flex flex-col gap-1.5">
+            {/* SFX & Ambience Toggle + Machined Brass Slider */}
+            <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2 text-xs">
-                <label htmlFor="sfx-vol-slider" className="text-[#dcd6c8]">
-                  互動音效與環境底噪
+                <label htmlFor="sfx-vol-slider" className="text-[#e0dacb]">
+                  {t('status.sfxLabel')}
                 </label>
                 <div className="flex items-center gap-2">
-                  <span className="font-mono-tabular text-[11px] text-[#b4afa2]">
-                    {settings.sfxEnabled ? `${Math.round(settings.sfxVolume * 100)}%` : '已關閉'}
+                  <span className="font-mono-tabular text-[11px] text-[#c2bba9]">
+                    {settings.sfxEnabled
+                      ? `${Math.round(settings.sfxVolume * 100)}%`
+                      : t('status.volumeOff')}
                   </span>
                   <button
                     type="button"
                     data-testid="settings-sfx-toggle"
+                    aria-pressed={settings.sfxEnabled}
                     onClick={() => onUpdateSettings({ sfxEnabled: !settings.sfxEnabled })}
-                    className={`min-h-[34px] px-2.5 border text-[11px] cursor-pointer transition-colors ${
+                    className={`min-h-[44px] sm:min-h-[32px] px-2.5 text-[11px] cursor-pointer transition-colors ${
                       settings.sfxEnabled
-                        ? 'bg-[#4f3d28] border-[#c79d52] text-[#f5ebd6]'
-                        : 'bg-[#151816] border-[#3d423e] text-[#9b968a]'
+                        ? 'archival-btn-brass text-[#faf0d9]'
+                        : 'archival-btn text-[#9b968a]'
                     }`}
                   >
-                    {settings.sfxEnabled ? '開啟' : '靜音'}
+                    {settings.sfxEnabled ? t('status.toggleOn') : t('status.toggleMuted')}
                   </button>
                 </div>
               </div>
@@ -150,19 +228,24 @@ export const StatusModal: React.FC<StatusModalProps> = ({
                 min={0}
                 max={100}
                 value={Math.round(settings.sfxVolume * 100)}
+                aria-valuetext={
+                  settings.sfxEnabled
+                    ? `${Math.round(settings.sfxVolume * 100)}%`
+                    : t('status.volumeOff')
+                }
                 disabled={!settings.sfxEnabled}
                 onChange={(e) => onUpdateSettings({ sfxVolume: Number(e.target.value) / 100 })}
-                className="w-full accent-[#c79d52] cursor-pointer disabled:opacity-40"
+                className="w-full archival-range cursor-pointer"
               />
             </div>
 
             {/* Look Sensitivity Slider */}
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2 text-xs">
-                <label htmlFor="look-sens-slider" className="text-[#dcd6c8]">
-                  視角轉動靈敏度
+                <label htmlFor="look-sens-slider" className="text-[#e0dacb]">
+                  {t('status.sensLabel')}
                 </label>
-                <span className="font-mono-tabular text-[11px] text-[#d6be8c]">
+                <span className="font-mono-tabular text-[11px] text-[#e0c48b]">
                   {settings.lookSensitivity.toFixed(1)}x
                 </span>
               </div>
@@ -173,26 +256,32 @@ export const StatusModal: React.FC<StatusModalProps> = ({
                 max={200}
                 step={10}
                 value={Math.round(settings.lookSensitivity * 100)}
+                aria-valuetext={`${settings.lookSensitivity.toFixed(1)}x`}
                 onChange={(e) =>
                   onUpdateSettings({ lookSensitivity: Number(e.target.value) / 100 })
                 }
-                className="w-full accent-[#c79d52] cursor-pointer"
+                className="w-full archival-range cursor-pointer"
               />
             </div>
 
             {/* Quality Tier */}
-            <div className="flex items-center justify-between gap-2 text-xs pt-1 border-t border-[#2d332f]">
-              <span className="text-[#dcd6c8]">畫面效能模式</span>
-              <div className="flex items-center gap-1">
+            <div className="flex items-center justify-between gap-2 text-xs pt-2 border-t border-[#29302c]">
+              <span className="text-[#e0dacb]">{t('status.qualityLabel')}</span>
+              <div
+                className="inline-flex items-center border border-[#3c433e] divide-x divide-[#323834]"
+                role="group"
+                aria-label={t('status.qualityLabel')}
+              >
                 {qualityOptions.map((q) => (
                   <button
                     key={q.id}
                     type="button"
+                    aria-pressed={settings.qualityTier === q.id}
                     onClick={() => onUpdateSettings({ qualityTier: q.id })}
-                    className={`min-h-[34px] px-2.5 border text-[11px] cursor-pointer transition-colors ${
+                    className={`min-h-[44px] sm:min-h-[32px] px-2.5 text-[11px] cursor-pointer transition-colors ${
                       settings.qualityTier === q.id
-                        ? 'bg-[#4f3d28] border-[#c79d52] text-[#f5ebd6]'
-                        : 'bg-[#151816] border-[#3d423e] text-[#a5a094] hover:text-[#dfd9ca]'
+                        ? 'bg-[#544026] text-[#faf1dc]'
+                        : 'bg-[#141816] text-[#a5a094] hover:text-[#e6dfd0]'
                     }`}
                   >
                     {q.label}
@@ -202,35 +291,49 @@ export const StatusModal: React.FC<StatusModalProps> = ({
             </div>
           </div>
 
-          <div className="mt-5 flex flex-col gap-2.5">
+          <div className="mt-4 flex flex-col gap-2">
             <button
               type="button"
               onClick={onResume}
-              className="w-full py-3 min-h-[44px] bg-[#8f4c2f] hover:bg-[#a65a38] border border-[#c7865e]/60 text-[#f5efe4] text-sm font-medium cursor-pointer transition-colors"
+              className="w-full py-2.5 min-h-[44px] archival-cta text-[#fbf5e8] text-sm font-medium tracking-cta cursor-pointer flex items-center justify-center gap-2"
             >
-              繼續逃脫 <span className="hidden sm:inline">[Esc]</span>
+              <span>{t('status.resumeBtn')}</span>
+              <KeyCap className="hidden sm:inline-flex bg-[#542815]/85 border-[#dfab80]/70 text-[#fae6c8]">
+                ESC
+              </KeyCap>
             </button>
-            <button
-              type="button"
-              onClick={onOpenCampaignMap}
-              className="w-full py-3 min-h-[44px] bg-[#242c28] hover:bg-[#2f3934] border border-[#4e5953] text-[#dfd9ca] text-sm cursor-pointer transition-colors"
-            >
-              開啟戰役章節地圖（47 房）
-            </button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                data-testid="pause-chapter-select-btn"
+                onClick={() => onOpenChapterSelect(roomSpec.levelId)}
+                className="w-full py-2.5 min-h-[44px] px-3 archival-btn-brass text-[#faf0d9] text-sm cursor-pointer flex items-center justify-center gap-2 whitespace-nowrap"
+              >
+                <ChaptersIcon className="w-4 h-4 text-[#e5be70]" />
+                <span>{t('status.chapterSelectBtn')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onOpenCampaignMap}
+                className="w-full py-2.5 min-h-[44px] px-3 archival-btn text-[#e6dfd0] text-sm cursor-pointer whitespace-nowrap"
+              >
+                {t('title.mapBtn')}
+              </button>
+            </div>
             <div className="flex gap-2">
               <button
                 type="button"
                 onClick={onRestart}
-                className="flex-1 py-3 min-h-[44px] bg-[#222724] hover:bg-[#2d3330] border border-[#444a46] text-[#d6d2c8] text-sm cursor-pointer transition-colors"
+                className="flex-1 py-2.5 min-h-[44px] archival-btn text-[#dbd6c8] text-sm cursor-pointer"
               >
-                重新開始戰役
+                {t('status.restartBtn')}
               </button>
               <button
                 type="button"
                 onClick={onReturnTitle}
-                className="flex-1 py-3 min-h-[44px] bg-[#181c1a] hover:bg-[#232826] border border-[#353a37] text-[#b4afa2] text-sm cursor-pointer transition-colors"
+                className="flex-1 py-2.5 min-h-[44px] archival-well hover:bg-[#1e2421] text-[#bdb7a8] text-sm cursor-pointer transition-colors"
               >
-                返回標題畫面
+                {t('status.returnTitleBtn')}
               </button>
             </div>
           </div>
@@ -239,7 +342,7 @@ export const StatusModal: React.FC<StatusModalProps> = ({
     );
   }
 
-  // Victory / Chapter Clear / Normal Ending / True Ending Modal (phase === 'gameover')
+  // Ceremonial Victory / Chapter Clear / Normal Ending / True Ending Dossier Modal
   const snap = state.victorySnapshot;
   const endingType = snap?.endingType ?? state.endingType ?? 'chapter_clear';
   const nextRoom = snap?.nextLevelStartRoom;
@@ -248,63 +351,82 @@ export const StatusModal: React.FC<StatusModalProps> = ({
   const copy =
     endingType === 'true'
       ? {
-          eyebrow: '真結局 · 1984 封存檔案完全解密',
-          title: '真相大白・深淵終結',
-          body: '六枚遺落於監獄、下水道、廢棄小鎮、警署大樓、貨運列車與七號碼頭的證物在黃銅展台齊鳴。封存多年的清河計畫原始卷宗隨中央台解鎖而重見天日，整起秘密轉運與封鎖事件終獲徹底揭露。',
+          eyebrow: t('status.endingTrueEyebrow'),
+          title: t('status.endingTrueTitle'),
+          body: t('status.endingTrueBody'),
         }
       : endingType === 'normal'
         ? {
-            eyebrow: '普通結局 · 七號碼頭撤離',
-            title: '成功逃出封鎖港區',
-            body: '港區最終大閘門轟然滑開，海風捲走倉庫的潮濕與鐵鏽。你穿越了六大章節的重重機關重獲自由——但仍有未解的封鎖真相埋藏於隱藏檔案室之中（集齊六枚隱藏證物即可觸發真結局）。',
+            eyebrow: t('status.endingNormalEyebrow'),
+            title: t('status.endingNormalTitle'),
+            body: t('status.endingNormalBody'),
           }
         : {
-            eyebrow: '第一章通關 · 廢棄監獄',
-            title: '成功逃離廢棄監獄',
-            body: '大門橫向鐵柵滑開，黃黑升降欄杆高高升起。前方連接著通往市區外圍的地下排水豎井——整場七章四十七房的逃脫戰役才剛揭開序幕。',
+            eyebrow: t('status.endingChapterEyebrow'),
+            title: t('status.endingChapterTitle'),
+            body: t('status.endingChapterBody'),
           };
 
   return (
     <div
-      className="fixed inset-0 z-30 flex items-center justify-center bg-black/84 p-4"
+      className="fixed inset-0 z-30 flex items-center justify-center bg-black/86 p-4"
       role="dialog"
       aria-modal="true"
       aria-label={copy.title}
     >
       <div
-        className={`w-full max-w-md max-h-[88dvh] overflow-y-auto prison-scroll p-5 sm:p-8 text-[#ebe6da] shadow-2xl border ${
-          endingType === 'true'
-            ? 'bg-[#1a1812] border-[#c49d4d]'
-            : 'bg-[#161a18] border-[#7c6a49]'
+        ref={dialogRef}
+        tabIndex={-1}
+        className={`relative w-full max-w-lg max-h-[88dvh] overflow-y-auto prison-scroll p-6 sm:p-8 text-[#f0eadc] focus:outline-none ${
+          endingType === 'true' ? 'archival-plate-brass' : 'archival-plate'
         }`}
       >
-        <div className="text-xs text-[#d6ae63] tracking-[0.18em]">{copy.eyebrow}</div>
-        <h2 className="font-display-serif text-2xl sm:text-3xl font-bold mt-1.5">{copy.title}</h2>
-        <p className="text-xs sm:text-sm text-[#c7c1b3] mt-2.5 leading-relaxed">{copy.body}</p>
+        <CornerBrackets
+          size={12}
+          color={endingType === 'true' ? '#e5be70' : '#b89254'}
+          rivets
+          inset={4}
+        />
+
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <div className="font-display-serif text-xs text-[#dfb66b] tracking-kicker">
+              {copy.eyebrow}
+            </div>
+            <h2 className="font-display-emblem text-2xl sm:text-3xl font-semibold mt-1.5 text-[#faf4e6]">
+              {copy.title}
+            </h2>
+          </div>
+          <ArchivalSealSvg variant={endingType} className="w-14 h-14 sm:w-16 sm:h-16 shrink-0" />
+        </div>
+
+        <BrassRule className="my-4" />
+
+        <p className="text-[13.5px] sm:text-[15px] text-[#dcd6c8] prose-archival">{copy.body}</p>
 
         {snap && (
           <div className="mt-5 sm:mt-6 grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
-            <div className="bg-[#1e2320] border border-[#39403c] p-2.5">
-              <div className="text-[11px] text-[#aba69a]">耗時</div>
-              <div className="font-mono-tabular text-base font-semibold mt-1 text-[#f0e9d8]">
+            <div className="archival-well p-2.5">
+              <div className="text-[11px] text-[#aba69a]">{t('status.snapTime')}</div>
+              <div className="font-mono-tabular text-base font-semibold mt-1 text-[#f5eedc]">
                 {formatTime(snap.clearSeconds)}
               </div>
             </div>
-            <div className="bg-[#1e2320] border border-[#39403c] p-2.5">
-              <div className="text-[11px] text-[#aba69a]">線索</div>
-              <div className="font-mono-tabular text-base font-semibold mt-1 text-[#d4a962]">
+            <div className="archival-well p-2.5">
+              <div className="text-[11px] text-[#aba69a]">{t('status.snapClues')}</div>
+              <div className="font-mono-tabular text-base font-semibold mt-1 text-[#dfb466]">
                 {snap.cluesFound}/{snap.totalClues}
               </div>
             </div>
-            <div className="bg-[#1e2320] border border-[#39403c] p-2.5">
-              <div className="text-[11px] text-[#aba69a]">隱藏證物</div>
-              <div className="font-mono-tabular text-base font-semibold mt-1 text-[#e6c473]">
+            <div className="archival-well p-2.5 flex flex-col items-center">
+              <div className="text-[11px] text-[#aba69a]">{t('status.snapRelics')}</div>
+              <div className="font-mono-tabular text-base font-semibold mt-1 text-[#eccb7a]">
                 {collectiblesFound}/6
               </div>
             </div>
-            <div className="bg-[#1e2320] border border-[#39403c] p-2.5">
-              <div className="text-[11px] text-[#aba69a]">警戒</div>
-              <div className="font-mono-tabular text-base font-semibold mt-1 text-[#e0937a]">
+            <div className="archival-well p-2.5">
+              <div className="text-[11px] text-[#aba69a]">{t('status.snapAlerts')}</div>
+              <div className="font-mono-tabular text-base font-semibold mt-1 text-[#e6987e]">
                 {snap.alertsTriggered}
               </div>
             </div>
@@ -316,9 +438,9 @@ export const StatusModal: React.FC<StatusModalProps> = ({
             <button
               type="button"
               onClick={() => onContinueNextLevel(nextRoom)}
-              className="w-full py-3 min-h-[46px] bg-[#8f4c2f] hover:bg-[#a65a38] border border-[#c7865e]/60 text-[#f5efe4] text-sm font-medium tracking-wider cursor-pointer transition-colors"
+              className="w-full py-3 min-h-[48px] archival-cta text-[#fbf5e8] text-sm font-medium tracking-cta cursor-pointer"
             >
-              前往第二關：地下排水網
+              {t('status.nextLevelL2')}
             </button>
           )}
 
@@ -326,31 +448,41 @@ export const StatusModal: React.FC<StatusModalProps> = ({
             <button
               type="button"
               onClick={onOpenCampaignMap}
-              className="w-full py-3 min-h-[44px] bg-[#6e5124] hover:bg-[#85622c] border border-[#cfa55a] text-[#faf1dd] text-sm font-medium cursor-pointer transition-colors"
+              className="w-full py-3 min-h-[46px] archival-btn-brass text-[#fcf3df] text-sm font-medium cursor-pointer"
             >
-              開啟戰役地圖尋找剩餘證物（解鎖真結局）
+              {t('status.findRemainingRelics')}
             </button>
           )}
+
+          <button
+            type="button"
+            data-testid="ending-chapter-select-btn"
+            onClick={() => onOpenChapterSelect(roomSpec.levelId)}
+            className="w-full py-3 min-h-[46px] archival-btn-brass text-[#faf0d9] text-sm font-medium cursor-pointer flex items-center justify-center gap-2"
+          >
+            <ChaptersIcon className="w-4 h-4 text-[#e5be70]" />
+            <span>{t('status.chapterSelectBtn')}</span>
+          </button>
 
           <div className="flex gap-2.5">
             <button
               type="button"
               data-start="true"
               onClick={onRestart}
-              className={`flex-1 py-3 min-h-[44px] border text-sm font-medium cursor-pointer transition-colors ${
+              className={`flex-1 py-3 min-h-[46px] text-sm font-medium tracking-cta cursor-pointer ${
                 endingType === 'chapter_clear'
-                  ? 'bg-[#222724] hover:bg-[#2d3330] border-[#444a46] text-[#d6d2c8]'
-                  : 'bg-[#8f4c2f] hover:bg-[#a65a38] border-[#c7865e]/60 text-[#f5efe4]'
+                  ? 'archival-btn text-[#e2dcd0]'
+                  : 'archival-cta text-[#fbf5e8]'
               }`}
             >
-              再次挑戰
+              {t('status.playAgain')}
             </button>
             <button
               type="button"
               onClick={onReturnTitle}
-              className="px-4 sm:px-5 py-3 min-h-[44px] bg-[#222724] hover:bg-[#2d3330] border border-[#444a46] text-[#ccc7ba] text-sm cursor-pointer transition-colors"
+              className="px-4 sm:px-5 py-3 min-h-[46px] archival-btn text-[#d6d0c2] text-sm cursor-pointer"
             >
-              返回標題
+              {t('status.backToTitle')}
             </button>
           </div>
         </div>

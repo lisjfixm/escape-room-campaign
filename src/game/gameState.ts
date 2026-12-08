@@ -203,12 +203,12 @@ export function submitKeypadCode(
           objects: { ...state.objects, key_locker: 'open' },
           activeModal: null,
         }),
-        sound: 'unlock',
+        sound: 'keypad_ok',
       };
     }
     return {
       state: withMsg(state, '密碼錯誤。請檢查樓梯門觀察孔與檔案抽屜裡的數字線索。'),
-      sound: 'locked',
+      sound: 'keypad_err',
     };
   }
 
@@ -239,12 +239,12 @@ export function submitKeypadCode(
         objects: nextObjects,
         activeModal: null,
       }),
-      sound: 'unlock',
+      sound: 'keypad_ok',
     };
   }
   return {
     state: withMsg(state, '密碼錯誤。請對照大門警衛亭登記簿與牢房牆面刻痕。'),
-    sound: 'locked',
+    sound: 'keypad_err',
   };
 }
 
@@ -368,11 +368,12 @@ export function interactWithObject(
           inventory: addItem(state.inventory, 'metal_sliver'),
           selectedItem: 'metal_sliver',
         }),
-        sound: 'pickup',
+        sound: 'pickup_metal',
       };
     }
     return {
       state: withMsg(state, '水箱裡只剩下泛黃的死水與鏽垢。'),
+      sound: 'water_slosh',
     };
   }
 
@@ -384,7 +385,7 @@ export function interactWithObject(
         inventory: addItem(state.inventory, 'metal_sliver'),
         selectedItem: 'metal_sliver',
       }),
-      sound: 'pickup',
+      sound: 'pickup_metal',
     };
   }
 
@@ -394,11 +395,12 @@ export function interactWithObject(
         state: withMsg(state, '將發硬的草蓆捲至床頭，露出下方拼縫鬆動的舊木床板。', {
           objects: { ...obj, mat: 'lifted' },
         }),
-        sound: 'wood_open',
+        sound: 'mat_roll',
       };
     }
     return {
       state: withMsg(state, '草蓆已捲起，下方床板邊緣有撬動痕跡。'),
+      sound: 'cloth_rustle',
     };
   }
 
@@ -406,7 +408,7 @@ export function interactWithObject(
     if (obj.mat !== 'lifted') {
       return {
         state: withMsg(state, '草蓆平鋪在床板上，請先掀起草蓆。'),
-        sound: 'locked',
+        sound: 'cloth_rustle',
       };
     }
     if (obj.bed_board === 'closed') {
@@ -415,12 +417,12 @@ export function interactWithObject(
           state: withMsg(state, '用薄鐵片撬起床板，繞床尾橫樑掀開約 60°，露出襯著舊報紙的暗格夾層！', {
             objects: { ...obj, bed_board: 'open' },
           }),
-          sound: 'wood_open',
+          sound: 'wood_board_lift',
         };
       }
       return {
         state: withMsg(state, '床板卡得太緊，徒手扳不開，需要薄鐵片之類的硬物撬縫。'),
-        sound: 'locked',
+        sound: 'wood_knock',
       };
     }
     if (obj.half_key === 'inplace') {
@@ -429,11 +431,12 @@ export function interactWithObject(
           objects: { ...obj, half_key: 'taken' },
           inventory: addItem(state.inventory, 'half_key'),
         }),
-        sound: 'pickup',
+        sound: 'metal_key_jingle',
       };
     }
     return {
       state: withMsg(state, '床板夾層裡只剩泛黃碎報紙。'),
+      sound: 'wood_knock',
     };
   }
 
@@ -444,7 +447,7 @@ export function interactWithObject(
         objects: { ...obj, half_key: 'taken' },
         inventory: addItem(state.inventory, 'half_key'),
       }),
-      sound: 'pickup',
+      sound: 'metal_key_jingle',
     };
   }
 
@@ -457,7 +460,7 @@ export function interactWithObject(
           inventory: addItem(state.inventory, 'hook'),
           selectedItem: 'hook',
         }),
-        sound: 'pickup',
+        sound: 'pry_brick',
       };
     }
     return {
@@ -504,12 +507,12 @@ export function interactWithObject(
       if (obj.meal_slot === 'closed') {
         return {
           state: withMsg(state, '鐵欄牢門從外側扣上鎖閂。門邊有個生鐵遞食口可以打開。'),
-          sound: 'locked',
+          sound: 'metal_bar_rattle',
         };
       }
       return {
         state: withMsg(state, '鎖閂位於門外側，需要找到小鐵鉤從遞食口伸出去撥開。'),
-        sound: 'locked',
+        sound: 'metal_bar_rattle',
       };
     }
     // Door is open -> transition between room_01_cell and room_02_corridor
@@ -590,7 +593,7 @@ export function interactWithObject(
         sound: 'pickup',
       };
     }
-    return { state: withMsg(state, '消防栓箱內已空無一物。') };
+    return { state: withMsg(state, '消防栓箱內已空無一物。'), sound: 'metal_latch' };
   }
 
   if (objectId === 'rope') {
@@ -611,12 +614,12 @@ export function interactWithObject(
           state: withMsg(state, '以鐵片撬開生鏽地溝格板，淤泥旁躺著另一半斷裂鑰匙！', {
             objects: { ...obj, floor_grate: 'lifted' },
           }),
-          sound: 'metal_open',
+          sound: 'metal_scrape',
         };
       }
       return {
         state: withMsg(state, '生鐵地溝格板鏽死卡住，需要薄鐵片撬開。'),
-        sound: 'locked',
+        sound: 'metal_clank',
       };
     }
     if (obj.half_key_2 === 'inplace') {
@@ -625,10 +628,10 @@ export function interactWithObject(
           objects: { ...obj, half_key_2: 'taken' },
           inventory: addItem(state.inventory, 'half_key_2'),
         }),
-        sound: 'pickup',
+        sound: 'metal_key_jingle',
       };
     }
-    return { state: withMsg(state, '地溝裡只剩下潮濕淤泥。') };
+    return { state: withMsg(state, '地溝裡只剩下潮濕淤泥。'), sound: 'water_slosh' };
   }
 
   if (objectId === 'half_key_2') {
@@ -638,7 +641,7 @@ export function interactWithObject(
         objects: { ...obj, half_key_2: 'taken' },
         inventory: addItem(state.inventory, 'half_key_2'),
       }),
-      sound: 'pickup',
+      sound: 'metal_key_jingle',
     };
   }
 
@@ -660,7 +663,7 @@ export function interactWithObject(
       }
       return {
         state: withMsg(state, '鑰匙板上的鐵鏈被生鏽掛鎖扣住，需要完整的「拼合鑰匙」才能開啟。'),
-        sound: 'locked',
+        sound: 'metal_chain',
       };
     }
     if (obj.guard_key === 'inplace') {
@@ -670,10 +673,10 @@ export function interactWithObject(
           inventory: addItem(state.inventory, 'guard_key'),
           selectedItem: 'guard_key',
         }),
-        sound: 'pickup',
+        sound: 'metal_key_jingle',
       };
     }
-    return { state: withMsg(state, '鑰匙掛板上已空。') };
+    return { state: withMsg(state, '鑰匙掛板上已空。'), sound: 'metal_latch' };
   }
 
   if (objectId === 'stair_door') {
@@ -788,7 +791,7 @@ export function interactWithObject(
           objects: { ...obj, hidden_drawer: 'open' },
           discoveredClues,
         }),
-        sound: 'wood_open',
+        sound: 'wood_drawer',
       };
     }
     if (obj.key_card === 'inplace') {
@@ -800,14 +803,14 @@ export function interactWithObject(
           discoveredClues,
           activeModal: { type: 'clue', clueId: 'clue_hidden_note' },
         }),
-        sound: 'pickup',
+        sound: 'pickup_small',
       };
     }
     return {
       state: withMsg(state, '重讀暗格內的門禁備忘。', {
         activeModal: { type: 'clue', clueId: 'clue_hidden_note' },
       }),
-      sound: 'paper',
+      sound: 'paper_note',
     };
   }
 
@@ -819,7 +822,7 @@ export function interactWithObject(
         inventory: addItem(state.inventory, 'key_card'),
         selectedItem: 'key_card',
       }),
-      sound: 'pickup',
+      sound: 'pickup_small',
     };
   }
 
@@ -832,7 +835,7 @@ export function interactWithObject(
         objects: { ...obj, [objectId]: 'taken' },
         inventory: addItem(state.inventory, objectId),
       }),
-      sound: 'pickup',
+      sound: objectId === 'flashlight' ? 'pickup' : 'pickup_metal',
     };
   }
 
@@ -842,14 +845,14 @@ export function interactWithObject(
         state: withMsg(state, '鑰匙櫃裝有四位數密碼鎖。請輸入密碼。', {
           activeModal: { type: 'keypad', target: 'key_locker' },
         }),
-        sound: 'switch',
+        sound: 'keypad_press',
       };
     }
     // Convenience: clicking open locker picks up next remaining item inside
     if (obj.main_key === 'inplace') return interactWithObject(state, 'main_key');
     if (obj.master_key === 'inplace') return interactWithObject(state, 'master_key');
     if (obj.breaker_map === 'inplace') return interactWithObject(state, 'breaker_map');
-    return { state: withMsg(state, '鑰匙櫃內的重要鑰匙與圖紙都已取走。') };
+    return { state: withMsg(state, '鑰匙櫃內的重要鑰匙與圖紙都已取走。'), sound: 'metal_latch' };
   }
 
   if (objectId === 'main_key' || objectId === 'master_key' || objectId === 'breaker_map') {
@@ -866,7 +869,7 @@ export function interactWithObject(
         activeModal:
           objectId === 'breaker_map' ? { type: 'clue', clueId: 'clue_breaker_map' } : null,
       }),
-      sound: 'pickup',
+      sound: objectId === 'breaker_map' ? 'paper_note' : 'metal_key_jingle',
     };
   }
 
@@ -877,7 +880,7 @@ export function interactWithObject(
           state: withMsg(state, '刷過警衛鑰匙卡，後門門鎖彈開！陰冷的室外空氣湧入室內。', {
             objects: { ...obj, back_door: 'open' },
           }),
-          sound: 'unlock',
+          sound: 'card_beep',
         };
       }
       return {
@@ -941,7 +944,7 @@ export function interactWithObject(
         objects: { ...obj, [objectId]: 'taken' },
         inventory: addItem(state.inventory, objectId),
       }),
-      sound: 'pickup',
+      sound: 'pickup_metal',
     };
   }
 
@@ -952,7 +955,7 @@ export function interactWithObject(
         objects: { ...obj, [objectId]: 'taken' },
         inventory: addItem(state.inventory, objectId),
       }),
-      sound: 'pickup',
+      sound: objectId === 'old_cloth' ? 'cloth_rustle' : 'pickup_metal',
     };
   }
 
@@ -962,11 +965,12 @@ export function interactWithObject(
         state: withMsg(state, '用力拉下老化黑膠閘刀手柄！低沉電流嗡鳴戛然而止，圍牆電網已斷電！', {
           objects: { ...obj, breaker: 'off' },
         }),
-        sound: 'switch',
+        sound: 'electric_breaker',
       };
     }
     return {
       state: withMsg(state, '斷電箱閘刀已拉下，圍牆高壓電網處於安全斷電狀態。'),
+      sound: 'switch',
     };
   }
 
@@ -994,12 +998,12 @@ export function interactWithObject(
           state: withMsg(state, '將繩索攀鉤甩上無電圍牆頂端固定！再次互動即可翻越進入大門警衛亭。', {
             objects: { ...obj, rope_hook_placed: 'placed' },
           }),
-          sound: 'metal_open',
+          sound: 'metal_chain',
         };
       }
       return {
         state: withMsg(state, '電網已斷電，但需要「鋼絲剪鉗」剪開缺口，或組裝「繩索攀鉤」翻牆。'),
-        sound: 'locked',
+        sound: 'metal_bar_rattle',
       };
     }
     // Fence is cut -> proceed to room_05_gate
@@ -1026,7 +1030,7 @@ export function interactWithObject(
           state: withMsg(state, '將「繩索攀鉤」牢牢鉤掛於圍牆頂端！再次點擊即可攀越前往警衛亭。', {
             objects: { ...obj, rope_hook_placed: 'placed' },
           }),
-          sound: 'metal_open',
+          sound: 'metal_chain',
         };
       }
       return {
@@ -1164,7 +1168,7 @@ export function interactWithObject(
       state: withMsg(state, '氧化黃銅密碼盤等待輸入四位數大門放行密碼。', {
         activeModal: { type: 'keypad', target: 'gate_keypad' },
       }),
-      sound: 'switch',
+      sound: 'keypad_press',
     };
   }
 
@@ -1180,18 +1184,18 @@ export function interactWithObject(
     if (needsKeys && needsCode) {
       return {
         state: withMsg(state, '外大門柵門與升降欄杆仍處於封閉狀態，須同時插入雙鑰並解鎖黃銅密碼盤。'),
-        sound: 'locked',
+        sound: 'metal_bar_rattle',
       };
     }
     if (needsKeys) {
       return {
         state: withMsg(state, '密碼盤已解鎖，但機構牆雙鑰孔尚未插齊大門鑰匙與萬用鑰匙。'),
-        sound: 'locked',
+        sound: 'metal_bar_rattle',
       };
     }
     return {
       state: withMsg(state, '雙鑰已插齊，仍須解開黃銅密碼盤才會啟動齒輪開門。'),
-      sound: 'locked',
+      sound: 'metal_bar_rattle',
     };
   }
 

@@ -1,18 +1,31 @@
-import React, { Suspense, useEffect, useState } from 'react';
-import { ActiveModal, GameState, RoomId } from '../game/types';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
+import { ActiveModal, GameState, RoomId, SoundEffect } from '../game/types';
 import { CLUE_META } from '../game/catalog';
 import {
   ALL_CAMPAIGN_CLUES,
   CAMPAIGN_ROOMS,
   COLLECTIBLE_ORDER,
   COLLECTIBLES_META,
-  getLevelMeta,
 } from '../game/campaignData';
 import { ALL_V7_AMBIENT_ITEMS, ALL_V7_CLUES } from '../game/v7Reinforcement';
+import { useI18n } from '../game/i18nContext';
 import { RelicIconSvg } from './Icons';
+import { BrassRule, BrassScrew, CornerBrackets, KeyCap, RelicSocketStrip } from './UiOrnament';
+import { useModalFocusTrap } from './useModalFocusTrap';
+import { computeRovingTabIndex } from '../game/uiFocus';
+import {
+  ClueChapterScope,
+  ClueLayerFilter,
+  filterDiscoveredClues,
+} from '../game/clueFilter';
+
+import type { AmbiencePresetId, MusicTrackId } from '../engine/audio';
 
 const VintageCampaignMap = React.lazy(() =>
   import('./VintageCampaignMap').then((m) => ({ default: m.VintageCampaignMap })),
+);
+const ProductionSpecPanel = React.lazy(() =>
+  import('./ProductionSpecPanel').then((m) => ({ default: m.ProductionSpecPanel })),
 );
 
 interface InspectModalProps {
@@ -22,6 +35,10 @@ interface InspectModalProps {
   onSubmitCode: (target: 'key_locker' | 'gate_keypad', code: string) => void;
   onSubmitCampaignCode: (roomId: RoomId, code: string) => void;
   onJumpRoom: (roomId: RoomId) => void;
+  onAuditionMusicTrack?: (trackId: MusicTrackId) => void;
+  onAuditionAmbienceBed?: (presetId: AmbiencePresetId) => void;
+  onAuditionSfx?: (sfxId: SoundEffect) => void;
+  onPlayUiSfx?: (sfxId: SoundEffect) => void;
 }
 
 export const InspectModal: React.FC<InspectModalProps> = ({
@@ -31,10 +48,30 @@ export const InspectModal: React.FC<InspectModalProps> = ({
   onSubmitCode,
   onSubmitCampaignCode,
   onJumpRoom,
+  onAuditionMusicTrack,
+  onAuditionAmbienceBed,
+  onAuditionSfx,
+  onPlayUiSfx,
 }) => {
+  const {
+    t,
+    levelText,
+    roomText,
+    collectibleText,
+    l1ClueText,
+    layerLabel,
+    localizeText,
+  } = useI18n();
   const [digits, setDigits] = useState('');
-  const [activeTab, setActiveTab] = useState<'map' | 'clues' | 'collectibles'>('map');
-  const [clueLayerFilter, setClueLayerFilter] = useState<'全部' | '顯性' | '環境' | '隱藏' | '敘事'>('全部');
+  const [keypadErrorMsg, setKeypadErrorMsg] = useState<string | null>(null);
+  const [keypadShakeKey, setKeypadShakeKey] = useState(0);
+  const submittedSeqRef = useRef<number | null>(null);
+  const [activeTab, setActiveTab] = useState<'map' | 'clues' | 'collectibles' | 'production'>('map');
+  const [clueLayerFilter, setClueLayerFilter] = useState<ClueLayerFilter>('全部');
+  const [clueChapterScope, setClueChapterScope] = useState<ClueChapterScope>('all');
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  useModalFocusTrap(dialogRef, Boolean(modal), modal?.type ?? null);
 
   useEffect(() => {
     if (modal?.type === 'notebook' && modal.tab) {
@@ -42,47 +79,118 @@ export const InspectModal: React.FC<InspectModalProps> = ({
     }
     if (modal?.type === 'keypad' || modal?.type === 'campaign_keypad') {
       setDigits('');
+      setKeypadErrorMsg(null);
+      submittedSeqRef.current = null;
     }
   }, [modal]);
 
-  if (!modal) return null;
+  // Detect rejected 4-digit keypad attempt (modal stayed open after messageSeq advanced)
+  useEffect(() => {
+    if (!modal || (modal.type !== 'keypad' && modal.type !== 'campaign_keypad')) return;
+    if (
+      submittedSeqRef.current !== null &&
+      state.messageSeq > submittedSeqRef.current
+    ) {
+      submittedSeqRef.current = null;
+      setKeypadErrorMsg(state.lastMessage);
+      setKeypadShakeKey((k) => k + 1);
+      const timer = window.setTimeout(() => setKeypadErrorMsg(null), 2200);
+      return () => window.clearTimeout(timer);
+    }
+  }, [modal, state.messageSeq, state.lastMessage]);
 
-  // --- 1. L1 Clue Inspection Dialog ---
+  useEffect(() => {
+    if (!modal || (modal.type !== 'keypad' && modal.type !== 'campaign_keypad')) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (/^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+        e.stopPropagation();
+        onPlayUiSfx?.('keypad_press');
+        setDigits((d) => (d.length < 4 ? d + e.key : d));
+      } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        e.stopPropagation();
+        onPlayUiSfx?.('keypad_press');
+        setDigits((d) => d.slice(0, -1));
+      } else if (e.key === 'Delete' || e.key === 'c' || e.key === 'C') {
+        e.preventDefault();
+        e.stopPropagation();
+        onPlayUiSfx?.('keypad_press');
+        setDigits('');
+      } else if (e.key === 'Enter' && digits.length === 4) {
+        e.preventDefault();
+        e.stopPropagation();
+        submittedSeqRef.current = state.messageSeq;
+        if (modal.type === 'campaign_keypad') {
+          onSubmitCampaignCode(modal.roomId, digits);
+        } else {
+          onSubmitCode(modal.target, digits);
+        }
+        setDigits('');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [modal, digits, state.messageSeq, onSubmitCode, onSubmitCampaignCode, onPlayUiSfx]);
+
+  if (!modal || modal.type === 'chapters') return null;
+
+  // --- 1. L1 Clue Evidence Dossier Dialog ---
   if (modal.type === 'clue') {
-    const clue = CLUE_META[modal.clueId];
+    const rawClue = CLUE_META[modal.clueId];
+    const clue = l1ClueText(modal.clueId);
     return (
       <div
-        className="fixed inset-0 z-40 flex items-center justify-center bg-black/78 p-4"
+        className="fixed inset-0 z-40 flex items-center justify-center bg-black/82 p-4"
         role="dialog"
         aria-modal="true"
         aria-label={clue.title}
       >
-        <div className="w-full max-w-lg max-h-[88dvh] overflow-y-auto prison-scroll bg-[#1d1c18] border border-[#6b604a] text-[#e6dfd0] p-4 sm:p-6 shadow-2xl">
-          <div className="flex items-start justify-between gap-3 sm:gap-4 border-b border-[#3f3a2f] pb-3">
+        <div
+          ref={dialogRef}
+          tabIndex={-1}
+          className="relative w-full max-w-lg max-h-[88dvh] overflow-y-auto prison-scroll archival-plate-brass text-[#ece5d5] p-5 sm:p-6 focus:outline-none"
+        >
+          <CornerBrackets size={11} color="#cfa359" rivets inset={4} />
+
+          <div className="flex items-start justify-between gap-3 sm:gap-4 border-b border-[#463d2d] pb-3.5">
             <div>
-              <div className="flex items-center gap-2 text-xs text-[#b5a98d]">
-                <span className="text-[#cfa25a] border border-[#5f4f32] px-1.5 py-0.5 text-[10px]">
-                  {clue.layer}
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[#c2b596]">
+                <span className="font-mono-tabular text-[#e2b86b] tracking-wide">
+                  {layerLabel(rawClue.layer)}
                 </span>
+                <span aria-hidden="true" className="text-[#78684b]">·</span>
                 <span>{clue.source}</span>
               </div>
-              <h2 className="font-display-serif text-lg sm:text-xl font-bold text-[#f0e9d8] mt-1">
+              <h2 className="font-display-serif text-lg sm:text-xl font-bold text-[#f6efe0] mt-1">
                 {clue.title}
               </h2>
             </div>
             <button
               type="button"
               onClick={onClose}
-              className="px-3 py-2 min-h-[44px] bg-[#2a2923] hover:bg-[#3a3830] border border-[#544d3e] text-xs text-[#d6cfc0] cursor-pointer shrink-0"
+              className="px-3 py-2 min-h-[44px] archival-btn text-xs text-[#e0d9c8] cursor-pointer shrink-0 flex items-center gap-1.5"
             >
-              關閉 <span className="hidden sm:inline">[Esc]</span>
+              <span>{t('modal.close')}</span>
+              <span className="hidden sm:inline-flex">
+                <KeyCap>ESC</KeyCap>
+              </span>
             </button>
           </div>
 
-          <div className="mt-4 bg-[#c9be9e] text-[#262119] p-4 sm:p-5 border border-[#7c7054] leading-relaxed text-sm">
+          {/* Ruled Aged-Parchment Evidence Sheet */}
+          <div className="mt-4 archival-paper text-[#241e16] p-5 sm:p-6 prose-archival text-[14.5px] sm:text-[15.5px]">
+            <div
+              aria-hidden="true"
+              className="flex items-center justify-between text-[10px] font-mono-tabular tracking-[0.2em] text-[#6d5a3b] border-b border-[#9a8660]/70 pb-2 mb-3.5"
+            >
+              <span>EVIDENCE RECORD</span>
+              <span>FILE · L1</span>
+            </div>
             <p>{clue.body}</p>
             {clue.highlight && (
-              <div className="mt-4 pt-3 border-t border-[#8a7d5e] font-semibold text-[#5c261a]">
+              <div className="mt-4 px-3.5 py-2.5 border border-[#8c3627]/70 bg-[#b9a57e]/45 font-semibold text-[#641f14]">
                 {clue.highlight}
               </div>
             )}
@@ -92,9 +200,9 @@ export const InspectModal: React.FC<InspectModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="w-full sm:w-auto px-5 py-2.5 min-h-[44px] bg-[#7a452b] hover:bg-[#915436] text-[#f5efe4] border border-[#b57b59] text-sm cursor-pointer"
+              className="w-full sm:w-auto px-6 py-2.5 min-h-[46px] archival-cta text-[#fbf5e8] text-sm font-medium tracking-cta cursor-pointer"
             >
-              收起並記於筆記
+              {t('modal.saveClueBtn')}
             </button>
           </div>
         </div>
@@ -107,43 +215,68 @@ export const InspectModal: React.FC<InspectModalProps> = ({
     const clue = ALL_V7_CLUES[modal.clueId] || ALL_CAMPAIGN_CLUES[modal.clueId];
     if (!clue) return null;
     const room = CAMPAIGN_ROOMS[clue.roomId];
-    const lvl = getLevelMeta(room.levelId);
+    const locLvl = levelText(room.levelId);
+    const locRoom = roomText(clue.roomId);
+    const locTitle = localizeText(clue.title);
+    const locSource = localizeText(clue.source);
+    const locBody = localizeText(clue.body);
+    const locHighlight = clue.highlight ? localizeText(clue.highlight) : undefined;
     return (
       <div
-        className="fixed inset-0 z-40 flex items-center justify-center bg-black/78 p-4"
+        className="fixed inset-0 z-40 flex items-center justify-center bg-black/82 p-4"
         role="dialog"
         aria-modal="true"
-        aria-label={clue.title}
+        aria-label={locTitle}
       >
-        <div className="w-full max-w-lg max-h-[88dvh] overflow-y-auto prison-scroll bg-[#1d1c18] border border-[#6b604a] text-[#e6dfd0] p-4 sm:p-6 shadow-2xl">
-          <div className="flex items-start justify-between gap-3 sm:gap-4 border-b border-[#3f3a2f] pb-3">
+        <div
+          ref={dialogRef}
+          tabIndex={-1}
+          className="relative w-full max-w-lg max-h-[88dvh] overflow-y-auto prison-scroll archival-plate-brass text-[#ece5d5] p-5 sm:p-6 focus:outline-none"
+        >
+          <CornerBrackets size={11} color="#cfa359" rivets inset={4} />
+
+          <div className="flex items-start justify-between gap-3 sm:gap-4 border-b border-[#463d2d] pb-3.5">
             <div>
-              <div className="flex flex-wrap items-center gap-2 text-xs text-[#b5a98d]">
-                <span className="text-[#e0b86c] border border-[#6c5936] px-1.5 py-0.5 text-[10px]">
-                  {clue.layer}線索
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[#c2b596]">
+                <span className="font-mono-tabular text-[#e2b86b] tracking-wide">
+                  {layerLabel(clue.layer)}
+                  {t('modal.clueSuffix')}
                 </span>
-                <span>{lvl.shortName}・{room.name}</span>
-                <span aria-hidden="true">·</span>
-                <span>{clue.source}</span>
+                <span aria-hidden="true" className="text-[#78684b]">·</span>
+                <span>
+                  {locLvl.shortName} · {locRoom.name}
+                </span>
+                <span aria-hidden="true" className="text-[#78684b]">·</span>
+                <span>{locSource}</span>
               </div>
-              <h2 className="font-display-serif text-lg sm:text-xl font-bold text-[#f0e9d8] mt-1">
-                {clue.title}
+              <h2 className="font-display-serif text-lg sm:text-xl font-bold text-[#f6efe0] mt-1">
+                {locTitle}
               </h2>
             </div>
             <button
               type="button"
               onClick={onClose}
-              className="px-3 py-2 min-h-[44px] bg-[#2a2923] hover:bg-[#3a3830] border border-[#544d3e] text-xs text-[#d6cfc0] cursor-pointer shrink-0"
+              className="px-3 py-2 min-h-[44px] archival-btn text-xs text-[#e0d9c8] cursor-pointer shrink-0 flex items-center gap-1.5"
             >
-              關閉 <span className="hidden sm:inline">[Esc]</span>
+              <span>{t('modal.close')}</span>
+              <span className="hidden sm:inline-flex">
+                <KeyCap>ESC</KeyCap>
+              </span>
             </button>
           </div>
 
-          <div className="mt-4 bg-[#c9be9e] text-[#262119] p-4 sm:p-5 border border-[#7c7054] leading-relaxed text-sm">
-            <p>{clue.body}</p>
-            {clue.highlight && (
-              <div className="mt-4 pt-3 border-t border-[#8a7d5e] font-semibold text-[#5c261a]">
-                {clue.highlight}
+          <div className="mt-4 archival-paper text-[#241e16] p-5 sm:p-6 prose-archival text-[14.5px] sm:text-[15.5px]">
+            <div
+              aria-hidden="true"
+              className="flex items-center justify-between text-[10px] font-mono-tabular tracking-[0.2em] text-[#6d5a3b] border-b border-[#9a8660]/70 pb-2 mb-3.5"
+            >
+              <span>FIELD ARCHIVE</span>
+              <span>{room.levelId} · #{String(room.indexInLevel).padStart(2, '0')}</span>
+            </div>
+            <p>{locBody}</p>
+            {locHighlight && (
+              <div className="mt-4 px-3.5 py-2.5 border border-[#8c3627]/70 bg-[#b9a57e]/45 font-semibold text-[#641f14]">
+                {locHighlight}
               </div>
             )}
           </div>
@@ -152,9 +285,9 @@ export const InspectModal: React.FC<InspectModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="w-full sm:w-auto px-5 py-2.5 min-h-[44px] bg-[#7a452b] hover:bg-[#915436] text-[#f5efe4] border border-[#b57b59] text-sm cursor-pointer"
+              className="w-full sm:w-auto px-6 py-2.5 min-h-[46px] archival-cta text-[#fbf5e8] text-sm font-medium tracking-cta cursor-pointer"
             >
-              收起並記於筆記
+              {t('modal.saveClueBtn')}
             </button>
           </div>
         </div>
@@ -162,21 +295,23 @@ export const InspectModal: React.FC<InspectModalProps> = ({
     );
   }
 
-  // --- 3. 4-Digit Keypad Dialog (L1 & Campaign Keypads) ---
+  // --- 3. 4-Digit Mechanical Brass Security Keypad Dialog (L1 & Campaign) ---
   if (modal.type === 'keypad' || modal.type === 'campaign_keypad') {
     const isCampaign = modal.type === 'campaign_keypad';
     const title = isCampaign
-      ? modal.title
+      ? localizeText(modal.title)
       : modal.target === 'gate_keypad'
-        ? '大門氧化黃銅密碼盤'
-        : '警衛值班室鑰匙櫃密碼鎖';
+        ? t('modal.keypadGateTitle')
+        : t('modal.keypadLockerTitle');
     const hint = isCampaign
-      ? modal.hint
+      ? localizeText(modal.hint)
       : modal.target === 'gate_keypad'
-        ? '對照大門警衛亭登記簿與牢房南牆刻痕（△ □ ○）推算四位數密碼。'
-        : '結合走廊樓梯門觀察孔前兩碼與值班室檔案抽屜後兩碼。';
+        ? t('modal.keypadGateHint')
+        : t('modal.keypadLockerHint');
 
     const pressKey = (k: string) => {
+      onPlayUiSfx?.('keypad_press');
+      setKeypadErrorMsg(null);
       if (k === 'CLR') {
         setDigits('');
       } else if (k === 'DEL') {
@@ -187,6 +322,7 @@ export const InspectModal: React.FC<InspectModalProps> = ({
     };
 
     const handleConfirm = () => {
+      submittedSeqRef.current = state.messageSeq;
       if (isCampaign) {
         onSubmitCampaignCode(modal.roomId, digits);
       } else {
@@ -195,60 +331,145 @@ export const InspectModal: React.FC<InspectModalProps> = ({
       setDigits('');
     };
 
+    const readyToSubmit = digits.length === 4;
+
     return (
       <div
-        className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-4"
+        className="fixed inset-0 z-40 flex items-center justify-center bg-black/82 p-4"
         role="dialog"
         aria-modal="true"
         aria-label={title}
       >
-        <div className="w-full max-w-sm max-h-[88dvh] overflow-y-auto prison-scroll bg-[#191b19] border border-[#6e5e41] p-4 sm:p-6 text-[#e8e2d4] shadow-2xl">
-          <div className="flex items-start justify-between gap-3">
+        <div
+          ref={dialogRef}
+          tabIndex={-1}
+          className="relative w-full max-w-sm max-h-[88dvh] overflow-y-auto prison-scroll archival-plate-brass p-5 sm:p-6 text-[#eee8da] focus:outline-none"
+        >
+          {/* 4 Slotted Brass Fastener Screws */}
+          <BrassScrew className="w-3 h-3 absolute top-2.5 left-2.5" angle={24} />
+          <BrassScrew className="w-3 h-3 absolute top-2.5 right-2.5" angle={-40} />
+          <BrassScrew className="w-3 h-3 absolute bottom-2.5 left-2.5" angle={-18} />
+          <BrassScrew className="w-3 h-3 absolute bottom-2.5 right-2.5" angle={55} />
+
+          <div className="flex items-start justify-between gap-3 pt-1">
             <div>
-              <h2 className="font-display-serif text-base sm:text-lg font-bold">{title}</h2>
-              <p className="text-xs text-[#b5afa0] mt-1 leading-relaxed">{hint}</p>
+              <h2 className="font-display-serif text-base sm:text-lg font-bold text-[#f6efe0]">
+                {title}
+              </h2>
+              <p className="text-xs text-[#bfb8a8] mt-1 prose-archival">{hint}</p>
             </div>
             <button
               type="button"
               onClick={onClose}
-              className="px-3 py-2 min-h-[44px] bg-[#282b29] hover:bg-[#353a37] border border-[#4a4f4b] text-xs cursor-pointer shrink-0"
+              className="px-3 py-2 min-h-[44px] archival-btn text-xs text-[#ded7c6] cursor-pointer shrink-0"
             >
-              關閉
+              {t('modal.close')}
             </button>
           </div>
 
-          <div className="mt-4 bg-[#0d100e] border border-[#474b47] px-4 py-3 flex items-center justify-between">
-            <span className="text-xs text-[#9aa19c]">輸入四碼</span>
-            <span className="font-mono-tabular text-2xl tracking-[0.4em] text-[#c8e3c5]">
-              {digits.padEnd(4, '_')}
-            </span>
-          </div>
+          <BrassRule compact className="my-3.5" />
 
-          <div className="mt-4 grid grid-cols-3 gap-2">
-            {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'CLR', '0', 'DEL'].map((k) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => pressKey(k)}
-                className="h-12 min-h-[48px] bg-[#363125] hover:bg-[#4c4432] active:bg-[#29251c] border border-[#7d6c47] font-mono-tabular text-base font-semibold text-[#ede2c4] cursor-pointer transition-colors"
+          {/* Recessed Phosphor 4-Cell Security Display */}
+          <div
+            key={keypadShakeKey}
+            data-testid="keypad-lcd"
+            className={`archival-lcd p-3.5 flex flex-col gap-2 ${
+              keypadErrorMsg ? 'border-[#9e3e32] animate-archival-shake' : ''
+            }`}
+          >
+            <div className="flex items-center justify-between text-[11px] gap-2">
+              <span
+                className={`tracking-wide truncate ${
+                  keypadErrorMsg ? 'text-[#e89585] font-medium' : 'text-[#96a399]'
+                }`}
               >
-                {k === 'CLR' ? '清除' : k === 'DEL' ? '退格' : k}
-              </button>
-            ))}
+                {keypadErrorMsg ? localizeText(keypadErrorMsg) : t('modal.keypadInputPrompt')}
+              </span>
+              <span className="inline-flex items-center gap-1.5 font-mono-tabular text-[10px] text-[#9eb5a1] shrink-0">
+                <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" aria-hidden="true">
+                  <circle
+                    cx="5"
+                    cy="5"
+                    r="3.8"
+                    fill={
+                      keypadErrorMsg
+                        ? '#d94d3d'
+                        : readyToSubmit
+                          ? '#74d189'
+                          : '#c99345'
+                    }
+                    stroke={
+                      keypadErrorMsg
+                        ? '#ffb4a8'
+                        : readyToSubmit
+                          ? '#c8f5d1'
+                          : '#f0cf8c'
+                    }
+                    strokeWidth="0.9"
+                  />
+                </svg>
+                <span>{digits.length}/4</span>
+              </span>
+            </div>
+            <div
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+              className="grid grid-cols-4 gap-2"
+            >
+              {[0, 1, 2, 3].map((slot) => {
+                const char = digits[slot];
+                return (
+                  <div
+                    key={slot}
+                    className={`h-12 flex items-center justify-center font-mono-tabular text-2xl font-semibold border ${
+                      keypadErrorMsg
+                        ? 'bg-[#1c100f] border-[#8c3b30] text-[#e89585]'
+                        : char
+                          ? 'bg-[#101c14] border-[#5f8d68] text-[#d6f5d2] shadow-[inset_0_0_12px_rgba(124,214,142,0.16)]'
+                          : 'bg-[#090d0b] border-[#29322c] text-[#455248]'
+                    }`}
+                  >
+                    {char ?? '_'}
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
-          <div className="mt-4 flex gap-2">
+          {/* 3x4 Mechanical Brass-Capped Keypad Grid */}
+          <div className="mt-4 grid grid-cols-3 gap-2">
+            {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'CLR', '0', 'DEL'].map((k) => {
+              const isControl = k === 'CLR' || k === 'DEL';
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => pressKey(k)}
+                  className={`h-12 min-h-[48px] font-mono-tabular cursor-pointer ${
+                    isControl
+                      ? 'archival-btn text-xs font-medium tracking-wide text-[#d4cbb8]'
+                      : 'archival-key-cap text-base font-semibold text-[#f5ebd2]'
+                  }`}
+                >
+                  {k === 'CLR' ? t('modal.keypadClear') : k === 'DEL' ? t('modal.keypadDel') : k}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mt-4 pb-1 flex gap-2">
             <button
               type="button"
               onClick={handleConfirm}
-              disabled={digits.length !== 4}
-              className={`flex-1 py-3 min-h-[46px] text-sm font-medium border transition-colors ${
-                digits.length === 4
-                  ? 'bg-[#6e4c26] hover:bg-[#875e30] border-[#c49d56] text-[#faf2df] cursor-pointer'
-                  : 'bg-[#222523] border-[#383c39] text-[#7c817d] cursor-not-allowed'
+              disabled={!readyToSubmit}
+              className={`flex-1 py-3 min-h-[48px] text-sm font-medium tracking-cta transition-all ${
+                readyToSubmit
+                  ? 'archival-cta text-[#fbf5e8] cursor-pointer'
+                  : 'archival-well text-[#6f7570] cursor-not-allowed'
               }`}
             >
-              確認解鎖
+              {t('modal.keypadConfirm')}
             </button>
           </div>
         </div>
@@ -256,84 +477,139 @@ export const InspectModal: React.FC<InspectModalProps> = ({
     );
   }
 
-  // --- 4. Campaign Map, Clue Notebook & Collectibles Dialog ---
+  // --- 4. Campaign Map, Clue Notebook & 6-Relic Vault Archive Dialog ---
   const totalCluesCount = Object.keys(CLUE_META).length + Object.keys(ALL_V7_CLUES).length;
   const foundCluesCount = state.discoveredClues.length + state.campaignClues.length;
   const collectedAmbientIds = state.ambientItems ?? [];
   const openedNicheCount = state.openedNiches?.length ?? 0;
 
-  const filteredL1Clues = state.discoveredClues.filter((cid) => {
-    const c = CLUE_META[cid];
-    return c && (clueLayerFilter === '全部' || c.layer === clueLayerFilter);
-  });
-  const filteredCampaignClues = state.campaignClues.filter((cid) => {
-    const c = ALL_V7_CLUES[cid] || ALL_CAMPAIGN_CLUES[cid];
-    return c && (clueLayerFilter === '全部' || c.layer === clueLayerFilter);
-  });
+  const currentLevelId = CAMPAIGN_ROOMS[state.currentRoom]?.levelId ?? 'L1';
+  const { l1Clues: filteredL1Clues, campaignClues: filteredCampaignClues } =
+    filterDiscoveredClues({
+      discoveredL1: state.discoveredClues,
+      discoveredCampaign: state.campaignClues,
+      layerFilter: clueLayerFilter,
+      chapterScope: clueChapterScope,
+      currentLevelId,
+    });
+  const filteredTotalClues = filteredL1Clues.length + filteredCampaignClues.length;
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/82 p-3 sm:p-4"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-black/84 p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="戰役地圖、線索筆記與隱藏收集品"
+      aria-label={t('modal.notebookAria')}
     >
       <div
-        className={`w-full max-h-[92dvh] flex flex-col bg-[#151816] border border-[#4e534d] text-[#e5e0d4] shadow-2xl transition-[max-width] duration-150 ${
-          activeTab === 'map' ? 'max-w-6xl' : 'max-w-4xl'
+        ref={dialogRef}
+        tabIndex={-1}
+        className={`relative w-full max-h-[92dvh] flex flex-col archival-plate text-[#eae4d6] transition-[max-width] duration-150 focus:outline-none ${
+          activeTab === 'map' || activeTab === 'production' ? 'max-w-6xl' : 'max-w-4xl'
         }`}
       >
-        {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-[#333834]">
-          <div>
-            <h2 className="font-display-serif text-base sm:text-lg font-bold">
-              七章四十七房戰役檔案與區域全圖
-            </h2>
-            <p className="text-xs text-[#aba69a] mt-0.5 font-mono-tabular">
-              已探索 {state.visitedRooms.length} / 47 房 · 線索 {foundCluesCount} / {totalCluesCount} · 暗格 {openedNicheCount} · 隱藏收集品 {state.collectibles.length} / 6
+        <CornerBrackets size={12} color="#b89254" rivets inset={3} />
+
+        {/* Archival Binder Header */}
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-[#343a36]">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-3">
+              <h2 className="font-display-serif text-base sm:text-xl font-bold text-[#f6efe0]">
+                {t('modal.notebookTitle')}
+              </h2>
+              <RelicSocketStrip foundCount={state.collectibles.length} className="hidden sm:inline-flex" />
+            </div>
+            <p className="text-xs text-[#b5afa0] mt-1 font-mono-tabular">
+              {t('modal.notebookStats', {
+                rooms: state.visitedRooms.length,
+                clues: foundCluesCount,
+                totalClues: totalCluesCount,
+                niches: openedNicheCount,
+                relics: state.collectibles.length,
+              })}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="px-3.5 py-2 min-h-[44px] bg-[#252a27] hover:bg-[#323835] border border-[#494f4b] text-xs cursor-pointer shrink-0"
+            className="px-3.5 py-2 min-h-[44px] archival-btn text-xs text-[#e2dcd0] cursor-pointer shrink-0 flex items-center gap-1.5"
           >
-            關閉 <span className="hidden sm:inline">[Esc]</span>
+            <span>{t('modal.close')}</span>
+            <span className="hidden sm:inline-flex">
+              <KeyCap>ESC</KeyCap>
+            </span>
           </button>
         </div>
 
-        {/* 3 Navigation Tabs */}
-        <div className="flex border-b border-[#303531] bg-[#111412] px-4 sm:px-6 gap-1 overflow-x-auto no-scrollbar">
-          {[
-            { id: 'map' as const, label: '戰役地圖（7章・47房）' },
-            { id: 'clues' as const, label: `線索筆記（${foundCluesCount}）` },
-            { id: 'collectibles' as const, label: `隱藏收集品（${state.collectibles.length}/6）` },
-          ].map((tab) => {
-            const selected = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`px-3 sm:px-4 min-h-[44px] text-xs sm:text-sm border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
-                  selected
-                    ? 'border-[#cfa25a] text-[#f5ebd6] font-medium'
-                    : 'border-transparent text-[#a39f94] hover:text-[#dfd9ca]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
+        {/* 4 Engraved Index Tabs */}
+        <div
+          role="tablist"
+          aria-label={t('modal.notebookTitle')}
+          className="flex border-b border-[#323834] bg-[#101412] px-4 sm:px-6 gap-1 overflow-x-auto no-scrollbar"
+        >
+          {(() => {
+            const notebookTabs = [
+              { id: 'map' as const, label: t('modal.tabMap') },
+              { id: 'clues' as const, label: t('modal.tabClues', { count: foundCluesCount }) },
+              {
+                id: 'collectibles' as const,
+                label: t('modal.tabCollectibles', { count: state.collectibles.length }),
+              },
+              { id: 'production' as const, label: t('modal.tabProduction') },
+            ];
+            return notebookTabs.map((tab, idx) => {
+              const selected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  id={`notebook-tab-${tab.id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  aria-controls="notebook-tabpanel"
+                  tabIndex={selected ? 0 : -1}
+                  data-testid={`modal-tab-${tab.id}`}
+                  onClick={() => {
+                    if (activeTab !== tab.id) {
+                      onPlayUiSfx?.('paper_note');
+                      setActiveTab(tab.id);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    const nextIdx = computeRovingTabIndex(notebookTabs.length, idx, e.key);
+                    if (nextIdx !== null) {
+                      e.preventDefault();
+                      const nextTab = notebookTabs[nextIdx];
+                      onPlayUiSfx?.('paper_note');
+                      setActiveTab(nextTab.id);
+                      document.getElementById(`notebook-tab-${nextTab.id}`)?.focus();
+                    }
+                  }}
+                  className={`relative px-3.5 sm:px-4 min-h-[44px] text-xs sm:text-sm border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
+                    selected
+                      ? 'border-[#ddb162] text-[#faf1dc] font-medium bg-[#1a201d]'
+                      : 'border-transparent text-[#a39f94] hover:text-[#e6dfd0] hover:bg-[#161b18]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            });
+          })()}
         </div>
 
         {/* Tab Body */}
-        <div className="p-3.5 sm:p-5 overflow-y-auto prison-scroll flex flex-col gap-4">
+        <div
+          id="notebook-tabpanel"
+          role="tabpanel"
+          aria-labelledby={`notebook-tab-${activeTab}`}
+          className="p-3.5 sm:p-5 overflow-y-auto prison-scroll flex flex-col gap-4"
+        >
           {activeTab === 'map' && (
             <Suspense
               fallback={
-                <div className="p-10 text-center text-xs text-[#b5afa0] bg-[#191d1b] border border-[#323834]">
-                  正在展開復古檔案全圖……
+                <div className="p-10 text-center text-xs text-[#b5afa0] archival-well">
+                  {t('modal.loadingMap')}
                 </div>
               }
             >
@@ -348,53 +624,110 @@ export const InspectModal: React.FC<InspectModalProps> = ({
           )}
 
           {activeTab === 'clues' && (
-            <div className="flex flex-col gap-3">
-              {/* 4-Layer Clue Filter */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(['全部', '顯性', '環境', '隱藏', '敘事'] as const).map((layer) => {
-                  const active = clueLayerFilter === layer;
-                  return (
-                    <button
-                      key={layer}
-                      type="button"
-                      onClick={() => setClueLayerFilter(layer)}
-                      className={`min-h-[36px] px-3 text-xs border cursor-pointer transition-colors ${
-                        active
-                          ? 'bg-[#4f3d28] border-[#cfa25a] text-[#f5ebd6]'
-                          : 'bg-[#1b201e] border-[#383e3a] text-[#b4afa2] hover:bg-[#242b28]'
-                      }`}
-                    >
-                      {layer === '全部' ? '全部線索' : `${layer}層`}
-                    </button>
-                  );
-                })}
+            <div className="flex flex-col gap-3.5">
+              {/* 4-Layer Segmented Clue Filter + Chapter Scope Switch */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div
+                  className="inline-flex flex-wrap items-center archival-well p-1 gap-1"
+                  role="group"
+                >
+                  {(['全部', '顯性', '環境', '隱藏', '敘事'] as const).map((layer) => {
+                    const active = clueLayerFilter === layer;
+                    const label =
+                      layer === '全部'
+                        ? t('modal.filterAll')
+                        : `${layerLabel(layer)}${t('modal.layerTagSuffix')}`;
+                    return (
+                      <button
+                        key={layer}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setClueLayerFilter(layer)}
+                        className={`min-h-[44px] sm:min-h-[34px] px-3 text-xs border cursor-pointer transition-colors ${
+                          active
+                            ? 'archival-btn-brass text-[#faf1dc] font-medium'
+                            : 'border-transparent text-[#b4afa2] hover:bg-[#1e2421] hover:text-[#e8e1d2]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div
+                  className="inline-flex items-center archival-well p-1 gap-1"
+                  role="group"
+                >
+                  {([
+                    { id: 'all' as const, label: t('modal.filterAllChapters') },
+                    {
+                      id: 'current' as const,
+                      label: `${t('modal.filterCurrentChapter')} (${levelText(currentLevelId).shortName})`,
+                    },
+                  ]).map((scope) => {
+                    const active = clueChapterScope === scope.id;
+                    return (
+                      <button
+                        key={scope.id}
+                        type="button"
+                        data-testid={`clue-scope-${scope.id}`}
+                        aria-pressed={active}
+                        onClick={() => setClueChapterScope(scope.id)}
+                        className={`min-h-[44px] sm:min-h-[34px] px-3 text-xs border cursor-pointer transition-colors whitespace-nowrap ${
+                          active
+                            ? 'archival-btn-brass text-[#faf1dc] font-medium'
+                            : 'border-transparent text-[#b4afa2] hover:bg-[#1e2421] hover:text-[#e8e1d2]'
+                        }`}
+                      >
+                        {scope.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               {foundCluesCount === 0 ? (
-                <div className="p-6 bg-[#1c201e] border border-[#323734] text-xs text-[#a5a094]">
-                  尚未收錄任何現場線索。探索場景中的紙條、刻痕、牆面暗格、登記簿或檔案即可自動記錄於此。
+                <div className="p-8 archival-well text-center text-xs text-[#aba69a] prose-archival">
+                  {t('modal.cluesEmpty')}
+                </div>
+              ) : filteredTotalClues === 0 ? (
+                <div
+                  data-testid="clues-filter-empty"
+                  className="p-8 archival-well text-center text-xs text-[#aba69a] prose-archival"
+                >
+                  {t('modal.cluesFilterEmpty')}
                 </div>
               ) : (
-                <>
+                <div className="flex flex-col gap-2.5">
                   {filteredL1Clues.map((cid) => {
-                    const clue = CLUE_META[cid];
+                    const rawClue = CLUE_META[cid];
+                    const clue = l1ClueText(cid);
                     return (
                       <div
                         key={cid}
-                        className="p-4 bg-[#1e211e] border border-[#3c413c] flex flex-col gap-1.5"
+                        className="relative p-4 bg-[#1a1f1c] border border-[#3e443e] flex flex-col gap-2"
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#b5afa0]">
-                          <div className="flex items-center gap-2">
-                            <span className="text-[10px] text-[#e0b86c] border border-[#615032] px-1.5 py-0.5">
-                              {clue.layer}
+                        <CornerBrackets size={6} color="#8c754b" inset={2} />
+                        <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs text-[#b5afa0]">
+                          <div className="flex flex-wrap items-baseline gap-2">
+                            <span className="font-mono-tabular text-[11px] text-[#e0b86c]">
+                              {layerLabel(rawClue.layer)}
                             </span>
-                            <span className="font-semibold text-[#eee5d0]">{clue.title}</span>
+                            <span aria-hidden="true" className="text-[#5e5645]">·</span>
+                            <span className="font-display-serif text-sm font-semibold text-[#f3ecdc]">
+                              {clue.title}
+                            </span>
                           </div>
-                          <span>第一關 · {clue.source}</span>
+                          <span className="text-[11px] text-[#9e998b]">
+                            {t('modal.level1Short')} · {clue.source}
+                          </span>
                         </div>
-                        <p className="text-xs text-[#d0cbc0] leading-relaxed">{clue.body}</p>
+                        <p className="text-xs sm:text-[13px] text-[#d6d0c2] prose-archival">{clue.body}</p>
                         {clue.highlight && (
-                          <div className="text-xs text-[#e0b56c] mt-1">{clue.highlight}</div>
+                          <div className="text-xs text-[#e5be70] pt-2 border-t border-[#2f3530] font-medium">
+                            {clue.highlight}
+                          </div>
                         )}
                       </div>
                     );
@@ -404,54 +737,69 @@ export const InspectModal: React.FC<InspectModalProps> = ({
                     const clue = ALL_V7_CLUES[cid] || ALL_CAMPAIGN_CLUES[cid];
                     if (!clue) return null;
                     const room = CAMPAIGN_ROOMS[clue.roomId];
-                    const lvl = getLevelMeta(room.levelId);
+                    const locLvl = levelText(room.levelId);
+                    const locRoom = roomText(clue.roomId);
                     return (
                       <div
                         key={cid}
-                        className="p-4 bg-[#1d2220] border border-[#3e4641] flex flex-col gap-1.5"
+                        className="relative p-4 bg-[#1a201d] border border-[#404842] flex flex-col gap-2"
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#b5afa0]">
-                          <div className="flex items-center gap-2">
-                            <span className="text-[10px] text-[#e0b86c] border border-[#615032] px-1.5 py-0.5">
-                              {clue.layer}
+                        <CornerBrackets size={6} color="#8c754b" inset={2} />
+                        <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs text-[#b5afa0]">
+                          <div className="flex flex-wrap items-baseline gap-2">
+                            <span className="font-mono-tabular text-[11px] text-[#e0b86c]">
+                              {layerLabel(clue.layer)}
                             </span>
-                            <span className="font-semibold text-[#eee5d0]">{clue.title}</span>
+                            <span aria-hidden="true" className="text-[#5e5645]">·</span>
+                            <span className="font-display-serif text-sm font-semibold text-[#f3ecdc]">
+                              {localizeText(clue.title)}
+                            </span>
                           </div>
-                          <span>
-                            {lvl.shortName}・{room.name} · {clue.source}
+                          <span className="text-[11px] text-[#9e998b]">
+                            {locLvl.shortName} · {locRoom.name} · {localizeText(clue.source)}
                           </span>
                         </div>
-                        <p className="text-xs text-[#d0cbc0] leading-relaxed">{clue.body}</p>
+                        <p className="text-xs sm:text-[13px] text-[#d6d0c2] prose-archival">
+                          {localizeText(clue.body)}
+                        </p>
                         {clue.highlight && (
-                          <div className="text-xs text-[#e0b56c] mt-1">{clue.highlight}</div>
+                          <div className="text-xs text-[#e5be70] pt-2 border-t border-[#2f3530] font-medium">
+                            {localizeText(clue.highlight)}
+                          </div>
                         )}
                       </div>
                     );
                   })}
-                </>
+                </div>
               )}
 
               {/* Collected Ambient Environment Pickups Log */}
               {collectedAmbientIds.length > 0 && (
-                <div className="mt-2 pt-3 border-t border-[#323834]">
-                  <h3 className="text-xs font-semibold text-[#d6be8c] tracking-wider mb-2">
-                    現場拾獲陳設小物（{collectedAmbientIds.length} 件）
+                <div className="mt-2 pt-4 border-t border-[#323834]">
+                  <h3 className="text-xs font-semibold text-[#dfc38a] tracking-kicker mb-2.5">
+                    {t('modal.ambientHeading', { count: collectedAmbientIds.length })}
                   </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {collectedAmbientIds.map((aid) => {
                       const item = ALL_V7_AMBIENT_ITEMS[aid];
                       if (!item) return null;
-                      const room = CAMPAIGN_ROOMS[item.roomId];
+                      const locRoom = CAMPAIGN_ROOMS[item.roomId]
+                        ? roomText(item.roomId).name
+                        : item.roomId;
                       return (
                         <div
                           key={aid}
-                          className="p-2.5 bg-[#191e1c] border border-[#343b37] text-xs"
+                          className="p-3 archival-well text-xs"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-medium text-[#e6dfd0]">{item.name}</span>
-                            <span className="text-[10px] text-[#9e9a8f]">{room?.name}</span>
+                            <span className="font-medium text-[#ece5d5]">
+                              {localizeText(item.name)}
+                            </span>
+                            <span className="text-[10px] text-[#9e9a8f]">{locRoom}</span>
                           </div>
-                          <p className="text-[11px] text-[#b4afa2] mt-1">{item.description}</p>
+                          <p className="text-[11px] text-[#b8b3a4] mt-1 prose-archival">
+                            {localizeText(item.description)}
+                          </p>
                         </div>
                       );
                     })}
@@ -463,11 +811,14 @@ export const InspectModal: React.FC<InspectModalProps> = ({
 
           {activeTab === 'collectibles' && (
             <div className="flex flex-col gap-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 bg-[#1b1913] border border-[#5e4f31]">
-                <div className="text-xs text-[#ddd4be] leading-relaxed">
-                  六枚關鍵證物分別隱藏於第一關至第六關的支線與密室。集齊後可前往
-                  <strong className="text-[#ebc574] mx-1">隱藏檔案室</strong>
-                  安放於六座黃銅展台，解鎖 1984 封鎖事件的【真結局】。
+              <div className="relative flex flex-wrap items-center justify-between gap-4 p-4 archival-plate-brass">
+                <CornerBrackets size={8} color="#d6ad63" inset={2} />
+                <div className="flex-1 min-w-[260px] text-xs sm:text-[13px] text-[#e2dac6] prose-archival">
+                  {t('modal.collectiblesIntroPrefix')}
+                  <strong className="text-[#f2cc78] mx-1">
+                    {t('modal.collectiblesIntroArchive')}
+                  </strong>
+                  {t('modal.collectiblesIntroSuffix')}
                 </div>
                 <button
                   type="button"
@@ -475,67 +826,92 @@ export const InspectModal: React.FC<InspectModalProps> = ({
                     onJumpRoom('room_99_archive');
                     onClose();
                   }}
-                  className="px-3.5 min-h-[44px] bg-[#5e4522] hover:bg-[#75572b] border border-[#c79d52] text-xs text-[#faf0d9] cursor-pointer shrink-0"
+                  className="px-4 min-h-[44px] archival-btn-brass text-xs text-[#fbf2dc] font-medium tracking-wide cursor-pointer shrink-0"
                 >
-                  前往隱藏檔案室
+                  {t('modal.gotoArchiveBtn')}
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 {COLLECTIBLE_ORDER.map((cid) => {
                   const meta = COLLECTIBLES_META[cid];
+                  const locRelic = collectibleText(cid);
                   const owned = state.collectibles.includes(cid);
                   const placed = state.placedCollectibles.includes(cid);
-                  const originRoom = CAMPAIGN_ROOMS[meta.roomId];
-                  const lvl = getLevelMeta(meta.levelId);
+                  const locRoom = roomText(meta.roomId);
+                  const locLvl = levelText(meta.levelId);
 
                   return (
                     <div
                       key={cid}
-                      className={`p-4 border flex flex-col gap-2 ${
+                      className={`relative p-4 border flex flex-col gap-2.5 ${
                         placed
-                          ? 'bg-[#201f17] border-[#b89448]'
+                          ? 'archival-plate-brass'
                           : owned
-                            ? 'bg-[#1d221f] border-[#69756d]'
-                            : 'bg-[#141715] border-[#2c312e]'
+                            ? 'bg-gradient-to-b from-[#1e2420] to-[#151a17] border-[#6b786e]'
+                            : 'bg-[#121614] border-[#2c322e]'
                       }`}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-10 h-10 flex items-center justify-center bg-[#121513] border border-[#4a4332] shrink-0">
-                            <RelicIconSvg shape={meta.relicShape} className="w-6 h-6" />
+                      <CornerBrackets
+                        size={7}
+                        color={placed ? '#e5be70' : owned ? '#8fa394' : '#4a514c'}
+                        inset={2}
+                      />
+
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <div
+                            className={`relative w-12 h-12 flex items-center justify-center archival-well shrink-0 ${
+                              placed ? 'border-[#c49c4d]' : owned ? 'border-[#647367]' : ''
+                            }`}
+                          >
+                            <RelicIconSvg
+                              shape={meta.relicShape}
+                              className={`w-7 h-7 ${owned ? 'opacity-100' : 'opacity-45'}`}
+                            />
                           </div>
                           <div>
-                            <div className="text-[11px] font-mono-tabular text-[#c9a96d]">
-                              證物 #0{meta.index} · {lvl.shortName}
+                            <div className="text-[11px] font-mono-tabular text-[#d4b06a]">
+                              {t('modal.relicNumber', {
+                                index: meta.index,
+                                level: locLvl.shortName,
+                              })}
                             </div>
-                            <h3 className="font-display-serif text-sm font-bold text-[#efe8d8]">
-                              {owned ? meta.name : '尚未尋獲的封存證物'}
+                            <h3 className="font-display-serif text-sm sm:text-[15px] font-bold text-[#f4eee0] mt-0.5">
+                              {owned ? locRelic.name : t('modal.relicUnknown')}
                             </h3>
                           </div>
                         </div>
                         <span
-                          className={`text-[10px] px-1.5 py-0.5 border shrink-0 ${
+                          className={`font-mono-tabular text-[11px] shrink-0 ${
                             placed
-                              ? 'text-[#f0cf81] border-[#a8863d]'
+                              ? 'text-[#f2d080]'
                               : owned
-                                ? 'text-[#a3d9a8] border-[#49754d]'
-                                : 'text-[#9a968b] border-[#3f4541]'
+                                ? 'text-[#9fd6a4]'
+                                : 'text-[#8c887d]'
                           }`}
                         >
-                          {placed ? '已歸位展台' : owned ? '已取得' : '未尋獲'}
+                          {placed
+                            ? t('modal.relicPlaced')
+                            : owned
+                              ? t('modal.relicOwned')
+                              : t('modal.relicMissing')}
                         </span>
                       </div>
 
-                      <div className="text-xs text-[#c2bcb0] leading-relaxed">
+                      <div className="text-xs text-[#cac3b4] prose-archival">
                         {owned
-                          ? meta.description
-                          : `藏匿位置：${lvl.name} — ${originRoom.name}（${originRoom.role}）。`}
+                          ? locRelic.description
+                          : t('modal.relicLocation', {
+                              level: locLvl.name,
+                              room: locRoom.name,
+                              role: locRoom.role,
+                            })}
                       </div>
 
                       {owned && (
-                        <div className="mt-1 pt-2 border-t border-[#323834] text-xs text-[#dfc38a] leading-relaxed">
-                          {meta.loreText}
+                        <div className="mt-0.5 pt-2.5 border-t border-[#393d35] text-xs text-[#e5c88c] prose-archival">
+                          {locRelic.loreText}
                         </div>
                       )}
 
@@ -547,9 +923,9 @@ export const InspectModal: React.FC<InspectModalProps> = ({
                               onJumpRoom(meta.roomId);
                               onClose();
                             }}
-                            className="px-3 min-h-[38px] bg-[#222825] hover:bg-[#2d3531] border border-[#444d48] text-[11px] text-[#d6d1c4] cursor-pointer"
+                            className="px-3.5 min-h-[44px] sm:min-h-[38px] archival-btn text-[11px] text-[#ded9cc] cursor-pointer"
                           >
-                            前往 {originRoom.name}
+                            {t('modal.gotoRoomBtn', { room: locRoom.name })}
                           </button>
                         </div>
                       )}
@@ -558,6 +934,26 @@ export const InspectModal: React.FC<InspectModalProps> = ({
                 })}
               </div>
             </div>
+          )}
+
+          {activeTab === 'production' && (
+            <Suspense
+              fallback={
+                <div className="p-10 text-center text-xs text-[#b5afa0] archival-well">
+                  {t('modal.loadingProduction')}
+                </div>
+              }
+            >
+              <ProductionSpecPanel
+                onJumpRoom={(rId) => {
+                  onJumpRoom(rId);
+                  onClose();
+                }}
+                onAuditionMusicTrack={onAuditionMusicTrack}
+                onAuditionAmbienceBed={onAuditionAmbienceBed}
+                onAuditionSfx={onAuditionSfx}
+              />
+            </Suspense>
           )}
         </div>
       </div>

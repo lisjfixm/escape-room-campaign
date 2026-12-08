@@ -20,6 +20,11 @@ import {
   createThemeSignatureProp,
   IndependentStateVariantRig,
 } from './stateVariants';
+import {
+  applyChapterStructuralTrimKit,
+  applyRoomDecalPlanes,
+  ensureLightmapUV2,
+} from './modular3dKit';
 
 export interface V7EnrichRoomParams {
   roomId: RoomId;
@@ -417,6 +422,15 @@ export function enrichRoomWithV7Density(params: V7EnrichRoomParams): V7RoomEnric
 
   // ---------------------------------------------------------------------------
   // 5. State synchronization & subtle proximity glint feedback
+  // ---------------------------------------------------------------------------
+  // 8. Separate-Plane Weathered Decals (polygonOffset) + UV2 Lightmap Channel
+  // ---------------------------------------------------------------------------
+  if (!isBespokeRoom && !spec.isOutdoor) {
+    applyChapterStructuralTrimKit(group, bounds, roomId, spec.theme, mats);
+  }
+  applyRoomDecalPlanes(group, bounds, roomId, spec.theme, extraMats);
+  ensureLightmapUV2(group);
+
   // ---------------------------------------------------------------------------
   let cachedState: GameState | null = null;
   const _tmpWorld = new THREE.Vector3();

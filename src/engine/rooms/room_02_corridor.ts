@@ -28,6 +28,7 @@ import {
 } from '../propKit';
 import { createVolumetricCone, createWaterDripSystem } from '../fxKit';
 import { BuiltRoom, InteractableTarget } from './types';
+import { cardinalOutwardNormal } from '../../game/roomConnection';
 import { GameState } from '../../game/types';
 import { isPointInLightZone } from '../../game/collision';
 
@@ -64,15 +65,34 @@ export function buildRoom02Corridor(
   ceiling.name = 'static_corridor_ceiling';
   group.add(ceiling);
 
-  // Architectural floor baseboards, corner guards & ceiling beams
-  addArchitecturalTrim(group, mats, W, D, H, { north: true, south: true });
+  // Architectural floor baseboards, corner guards & ceiling beams (leave East storage doorway clear)
+  addArchitecturalTrim(group, mats, W, D, H, { north: true, south: true, east: true });
 
-  // Structural cross-beams every 2.4m along ceiling + twin overhead flanged pipes + sagging cables
+  // Structural cross-beams every 2.4m along ceiling + iron wall knee-braces & pipe hangers
   for (let bz = -4.8; bz <= 4.8; bz += 2.4) {
     const beam = new THREE.Mesh(new THREE.BoxGeometry(W, 0.18, 0.22), mats.concreteTrim);
     beam.position.set(0, H - 0.09, bz);
     beam.name = 'static_ceiling_beam';
     group.add(beam);
+
+    // Paired forged-iron diagonal knee-braces anchoring beam ends into East & West upper walls
+    for (const side of [-1, 1]) {
+      const brace = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.36, 0.075), mats.darkIron);
+      brace.position.set(side * (W / 2 - 0.14), H - 0.27, bz);
+      brace.rotation.z = side * 0.72;
+      group.add(brace);
+
+      // Vertical threaded hanger rod + saddle collar supporting overhead gas & copper pipes
+      const hangerRod = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.22, 6), mats.darkIron);
+      hangerRod.position.set(side * 1.22, H - 0.16, bz);
+      group.add(hangerRod);
+      const hangerCollar = new THREE.Mesh(
+        new THREE.TorusGeometry(side > 0 ? 0.044 : 0.03, 0.007, 6, 10),
+        mats.rustedIron,
+      );
+      hangerCollar.position.set(side * 1.22, side > 0 ? H - 0.26 : H - 0.24, bz);
+      group.add(hangerCollar);
+    }
   }
   const gasPipe = createIndustrialPipeRun(mats, D - 0.2, 0.036, true, false);
   gasPipe.rotation.set(Math.PI / 2, 0, Math.PI);
@@ -114,27 +134,86 @@ export function buildRoom02Corridor(
   });
 
   // --- Split-height East & West Walls (1.2m dark green glazed tiles + wood/concrete wainscot rail + 1.8m grey-blue plaster) ---
+  // West wall is continuous; East wall has a real 0.9m x 2.1m doorway cutout at z = -2.35 leading to room_06_storage!
+  const storageDoorZ = -2.35;
+  const storageDoorW = 0.9;
+  const storageDoorH = 2.1;
   for (const side of [-1, 1]) {
     const xPos = side * (W / 2 + wallT / 2);
-    const lowerWall = new THREE.Mesh(new THREE.BoxGeometry(wallT, 1.2, D + wallT), mats.corridorTile);
-    lowerWall.position.set(xPos, 0.6, 0);
-    lowerWall.receiveShadow = true;
-    lowerWall.name = side < 0 ? 'static_wall_west_tile' : 'static_wall_east_tile';
-    group.add(lowerWall);
+    if (side < 0) {
+      const lowerWall = new THREE.Mesh(new THREE.BoxGeometry(wallT, 1.2, D + wallT), mats.corridorTile);
+      lowerWall.position.set(xPos, 0.6, 0);
+      lowerWall.receiveShadow = true;
+      lowerWall.name = 'static_wall_west_tile';
+      group.add(lowerWall);
 
-    // Protruding ceramic/concrete wainscot cap trim rail at y = 1.2m
-    const wainscot = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.055, D), mats.concreteTrim);
-    wainscot.position.set(side * (W / 2 - 0.018), 1.2, 0);
-    group.add(wainscot);
+      const wainscot = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.055, D), mats.concreteTrim);
+      wainscot.position.set(side * (W / 2 - 0.018), 1.2, 0);
+      group.add(wainscot);
 
-    const upperWall = new THREE.Mesh(
-      applyWorldWallUVs(new THREE.BoxGeometry(wallT, H - 1.2, D + wallT), 0, 1.2 + (H - 1.2) / 2),
-      mats.corridorPlaster,
-    );
-    upperWall.position.set(xPos, 1.2 + (H - 1.2) / 2, 0);
-    upperWall.receiveShadow = true;
-    upperWall.name = side < 0 ? 'static_wall_west_plaster' : 'static_wall_east_plaster';
-    group.add(upperWall);
+      const upperWall = new THREE.Mesh(
+        applyWorldWallUVs(new THREE.BoxGeometry(wallT, H - 1.2, D + wallT), 0, 1.2 + (H - 1.2) / 2),
+        mats.corridorPlaster,
+      );
+      upperWall.position.set(xPos, 1.2 + (H - 1.2) / 2, 0);
+      upperWall.receiveShadow = true;
+      upperWall.name = 'static_wall_west_plaster';
+      group.add(upperWall);
+    } else {
+      // Split East wall cleanly around storageDoorZ (-2.80 .. -1.90)
+      const zMin = -D / 2 - wallT / 2;
+      const zMax = D / 2 + wallT / 2;
+      const doorStart = storageDoorZ - storageDoorW / 2;
+      const doorEnd = storageDoorZ + storageDoorW / 2;
+      const segs: [number, number][] = [
+        [zMin, doorStart],
+        [doorEnd, zMax],
+      ];
+      segs.forEach(([s0, s1], idx) => {
+        const len = s1 - s0;
+        const cz = (s0 + s1) / 2;
+        const lowerSeg = new THREE.Mesh(new THREE.BoxGeometry(wallT, 1.2, len), mats.corridorTile);
+        lowerSeg.position.set(xPos, 0.6, cz);
+        lowerSeg.receiveShadow = true;
+        lowerSeg.name = `static_wall_east_tile_${idx}`;
+        group.add(lowerSeg);
+
+        const trimStart = Math.max(-D / 2, s0);
+        const trimEnd = Math.min(D / 2, s1);
+        if (trimEnd - trimStart > 0.05) {
+          const wainscotSeg = new THREE.Mesh(
+            new THREE.BoxGeometry(0.045, 0.055, trimEnd - trimStart),
+            mats.concreteTrim,
+          );
+          wainscotSeg.position.set(W / 2 - 0.018, 1.2, (trimStart + trimEnd) / 2);
+          group.add(wainscotSeg);
+        }
+
+        const upperSeg = new THREE.Mesh(
+          applyWorldWallUVs(new THREE.BoxGeometry(wallT, H - 1.2, len), cz, 1.2 + (H - 1.2) / 2),
+          mats.corridorPlaster,
+        );
+        upperSeg.position.set(xPos, 1.2 + (H - 1.2) / 2, cz);
+        upperSeg.receiveShadow = true;
+        upperSeg.name = `static_wall_east_plaster_${idx}`;
+        group.add(upperSeg);
+      });
+
+      // Lintel above East storage doorway (y = 2.1 .. H)
+      const lintelH = H - storageDoorH;
+      const eastLintel = new THREE.Mesh(
+        applyWorldWallUVs(
+          new THREE.BoxGeometry(wallT, lintelH, storageDoorW + 0.02),
+          storageDoorZ,
+          storageDoorH + lintelH / 2,
+        ),
+        mats.corridorPlaster,
+      );
+      eastLintel.position.set(xPos, storageDoorH + lintelH / 2, storageDoorZ);
+      eastLintel.receiveShadow = true;
+      eastLintel.name = 'static_wall_east_lintel';
+      group.add(eastLintel);
+    }
   }
 
   // --- North End Wall with End Gate Portal to room_03_guard ---
@@ -176,6 +255,16 @@ export function buildRoom02Corridor(
   cellEntryRig.doorPivot.rotation.y = Math.PI * 0.5; // synced open
   group.add(cellEntryRig.root);
   registerInteractable(interactables, cellEntryRig.hitBox, 'door_cell_entry', '返回單人牢房');
+
+  // Bolted steel threshold plates at North, South, and East branch doorways
+  for (const tz of [-D / 2 + 0.05, D / 2 - 0.05]) {
+    const sillPlate = new THREE.Mesh(createBeveledPanel(0.96, 0.014, 0.13, 0.006, 0.003), mats.darkIron);
+    sillPlate.position.set(0, 0.007, tz);
+    group.add(sillPlate);
+  }
+  const storageSill = new THREE.Mesh(createBeveledPanel(0.13, 0.014, 0.96, 0.006, 0.003), mats.darkIron);
+  storageSill.position.set(W / 2 - 0.05, 0.007, storageDoorZ);
+  group.add(storageSill);
 
   // --- Decorative Barred Cell Doors + Enamel Cell Number Plaques along both sides ---
   const decorZ = [3.2, 0.8];
@@ -364,15 +453,15 @@ export function buildRoom02Corridor(
 
   const padlockGroup = new THREE.Group();
   padlockGroup.name = 'interactable_board_padlock';
-  padlockGroup.position.set(0.18, -0.06, 0.08);
-  const padBody = new THREE.Mesh(createBeveledPanel(0.084, 0.102, 0.036, 0.016, 0.007), mats.agedBrass);
+  padlockGroup.position.set(0.18, -0.055, 0.078);
+  const padBody = new THREE.Mesh(createBeveledPanel(0.056, 0.068, 0.024, 0.01, 0.005), mats.agedBrass);
   padlockGroup.add(padBody);
-  const padCore = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.038, 10), mats.darkIron);
+  const padCore = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.026, 10), mats.darkIron);
   padCore.rotation.x = Math.PI / 2;
-  padCore.position.y = -0.01;
+  padCore.position.y = -0.008;
   padlockGroup.add(padCore);
-  const padShackle = new THREE.Mesh(new THREE.TorusGeometry(0.028, 0.008, 8, 14, Math.PI), mats.rustedIron);
-  padShackle.position.y = 0.05;
+  const padShackle = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.0055, 8, 14, Math.PI), mats.rustedIron);
+  padShackle.position.y = 0.034;
   padlockGroup.add(padShackle);
   keyBoardGroup.add(padlockGroup);
 
@@ -483,10 +572,11 @@ export function buildRoom02Corridor(
   group.add(stairRig.root);
   registerInteractable(interactables, stairRig.hitBox, 'stair_door', '樓梯鐵門與觀察孔');
 
-  // --- Optional L1 Branch Door: East Wall Storage Room Portal (z = -2.35) ---
+  // --- Optional L1 Branch Door: East Wall Storage Room Portal (z = -2.35, ajar into room_06_storage) ---
   const storageDoorRig = createBarredDoor(mats, 'portal_to_storage', true);
   storageDoorRig.root.position.set(W / 2 - 0.02, 0, -2.35);
   storageDoorRig.root.rotation.y = -Math.PI / 2;
+  storageDoorRig.doorPivot.rotation.y = Math.PI * 0.52;
   group.add(storageDoorRig.root);
   registerInteractable(interactables, storageDoorRig.hitBox, 'door_to_storage', '備品儲藏室（分支房）');
 
@@ -647,6 +737,7 @@ export function buildRoom02Corridor(
   let targetEndGateAngle = 0;
   let chainAngle = 0;
   let targetChainAngle = 0;
+  let initializedState = false;
 
   const applyState = (state: GameState) => {
     const o = state.objects;
@@ -661,8 +752,22 @@ export function buildRoom02Corridor(
     targetChainAngle = o.board_padlock === 'unlocked' ? -0.42 : 0;
     guardKeyMesh.visible = o.guard_key === 'inplace';
 
-    targetEndGateAngle = o.end_gate === 'open' ? Math.PI * 0.5 : 0;
+    targetEndGateAngle = o.end_gate === 'open' ? Math.PI * 0.52 : 0;
     endGateRig.latchMesh.position.x = o.end_gate === 'open' ? 0.78 : 0.87;
+
+    if (!initializedState || state.phase === 'title') {
+      if (state.phase !== 'title') initializedState = true;
+      endGateAngle = targetEndGateAngle;
+      endGateRig.doorPivot.rotation.y = endGateAngle;
+      closetAngle = targetClosetAngle;
+      closetDoorPivot.rotation.y = closetAngle;
+      hydrantAngle = targetHydrantAngle;
+      hydDoorPivot.rotation.y = hydrantAngle;
+      grateAngle = targetGrateAngle;
+      gratePivot.rotation.z = grateAngle;
+      chainAngle = targetChainAngle;
+      chainBar.rotation.z = chainAngle;
+    }
   };
 
   const update = (dt: number, elapsed: number, state: GameState, playerPos: THREE.Vector3) => {
@@ -752,7 +857,68 @@ export function buildRoom02Corridor(
         triggerRadius: 0.6,
         label: '進入警衛值班室',
       },
+      {
+        doorId: 'door_to_storage',
+        side: 'exit',
+        targetRoom: 'room_06_storage',
+        targetSpawnPortalId: 'portal__room_06_storage__room_02_corridor',
+        stateKey: 'cell_door',
+        openValue: 'open',
+        axis: [W / 2, 0, storageDoorZ],
+        triggerCenter: [W / 2 - 0.35, 0, storageDoorZ],
+        triggerRadius: 0.6,
+        label: '進入備品儲藏室',
+      },
     ],
+    openings: [
+      {
+        portalId: 'door_cell_entry',
+        targetRoom: 'room_01_cell',
+        targetPortalId: 'door_cell_exit',
+        side: 'south',
+        anchorX: 0,
+        anchorZ: D / 2,
+        ...cardinalOutwardNormal('south'),
+        width: 0.9,
+        height: 2.1,
+        wallThickness: wallT,
+        isOpen: (s) => s.objects.cell_door === 'open',
+      },
+      {
+        portalId: 'door_to_guard',
+        targetRoom: 'room_03_guard',
+        targetPortalId: 'door_guard_entry',
+        side: 'north',
+        anchorX: 0,
+        anchorZ: -D / 2,
+        ...cardinalOutwardNormal('north'),
+        width: 0.9,
+        height: 2.1,
+        wallThickness: wallT,
+        isOpen: (s) => s.objects.end_gate === 'open',
+      },
+      {
+        portalId: 'door_to_storage',
+        targetRoom: 'room_06_storage',
+        targetPortalId: 'portal__room_06_storage__room_02_corridor',
+        side: 'east',
+        anchorX: W / 2,
+        anchorZ: storageDoorZ,
+        ...cardinalOutwardNormal('east'),
+        width: storageDoorW,
+        height: storageDoorH,
+        wallThickness: wallT,
+        isOpen: () => true,
+      },
+    ],
+    setNeighborMode: (isNeighbor, sharedPortalId) => {
+      cellEntryRig.root.visible = !(isNeighbor && sharedPortalId === 'door_cell_entry');
+      endGateRig.root.visible = !(isNeighbor && sharedPortalId === 'door_to_guard');
+      storageDoorRig.root.visible = !(isNeighbor && sharedPortalId === 'door_to_storage');
+      if (!isSoftwareGl) {
+        centerLampLight.castShadow = !isNeighbor;
+      }
+    },
     backgroundColor: 0x080b0c,
     fogColor: 0x0b0f11,
     fogDensity: 0.075,
@@ -761,6 +927,7 @@ export function buildRoom02Corridor(
       door_cell_entry: { x: 0, z: 4.8, yaw: 0 },
       door_to_guard: { x: 0, z: -4.8, yaw: Math.PI },
       door_storage_return: { x: 0.45, z: -2.35, yaw: Math.PI / 2 },
+      door_to_storage: { x: 0.45, z: -2.35, yaw: Math.PI / 2 },
     },
     applyState,
     update,

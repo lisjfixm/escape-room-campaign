@@ -1,5 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { EngineHoverInfo } from '../engine/PrisonEngine';
+import { useI18n } from '../game/i18nContext';
+import { ExitDoorIcon, MagnifierIcon, TargetReticleIcon } from './Icons';
+import { CornerBrackets } from './UiOrnament';
 
 export function useIsMobileControlMode(): boolean {
   const [isMobile, setIsMobile] = useState<boolean>(() => {
@@ -37,6 +40,16 @@ interface MobileControlsProps {
 
 const STICK_MAX_OFFSET = 34;
 
+function triggerHaptic(durationMs = 10): void {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(durationMs);
+    }
+  } catch {
+    // Ignore on browsers without vibration permission
+  }
+}
+
 export const MobileControls: React.FC<MobileControlsProps> = ({
   hoverTarget,
   dockCollapsed,
@@ -48,12 +61,12 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
   onInspectCenter,
   onLeaveCloset,
 }) => {
+  const { t, localizeText } = useI18n();
   const padRef = useRef<HTMLDivElement | null>(null);
   const activePointerRef = useRef<number | null>(null);
   const [knobPos, setKnobPos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
 
-  // Release joystick cleanly whenever disabled (modal open / paused / closet)
   useEffect(() => {
     if (disabled || isHidingInCloset) {
       activePointerRef.current = null;
@@ -63,7 +76,6 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
     }
   }, [disabled, isHidingInCloset, onVirtualMove]);
 
-  // Ensure unmount stops movement
   useEffect(() => {
     return () => {
       onVirtualMove(0, 0);
@@ -86,7 +98,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
     setKnobPos({ x: dx, y: dy });
 
     const normX = dx / STICK_MAX_OFFSET;
-    const normY = -dy / STICK_MAX_OFFSET; // up on screen = forward (+1)
+    const normY = -dy / STICK_MAX_OFFSET;
     const deadzone = 0.14;
     const mag = Math.hypot(normX, normY);
     if (mag < deadzone) {
@@ -109,6 +121,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
     if (activePointerRef.current !== null) return;
     activePointerRef.current = e.pointerId;
     setDragging(true);
+    triggerHaptic(6);
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
@@ -141,70 +154,92 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
   const bottomOffsetClass = dockCollapsed
     ? 'bottom-[44px]'
     : hasSelectedItem
-      ? 'bottom-[134px]'
-      : 'bottom-[104px]';
+      ? 'bottom-[138px]'
+      : 'bottom-[108px]';
 
   return (
     <>
-      {/* LEFT VIRTUAL THUMBSTICK (Multi-touch isolated via touch-none & pointer capture) */}
+      {/* LEFT VIRTUAL BRASS-COMPASS THUMBSTICK */}
       <div
         className={`fixed left-4 ${bottomOffsetClass} z-10 pointer-events-auto transition-all duration-200`}
       >
         <div
           ref={padRef}
           role="application"
-          aria-label="虛擬移動搖桿"
+          aria-label={t('mobile.joystickAria')}
           data-testid="mobile-joystick"
           onPointerDown={handleStickDown}
           onPointerMove={handleStickMove}
           onPointerUp={handleStickUp}
           onPointerCancel={handleStickUp}
-          className={`relative w-[108px] h-[108px] rounded-full touch-none select-none flex items-center justify-center border transition-colors ${
+          className={`relative w-[112px] h-[112px] rounded-full touch-none select-none flex items-center justify-center border shadow-[inset_0_4px_14px_rgba(0,0,0,0.72),0_10px_24px_rgba(0,0,0,0.52)] transition-colors ${
             isHidingInCloset
-              ? 'opacity-35 bg-[#121614]/65 border-[#383e3a]'
+              ? 'opacity-35 bg-[#111513]/70 border-[#383e3a]'
               : dragging
-                ? 'bg-[#141917]/82 border-[#b89254]'
-                : 'bg-[#121614]/72 border-[#484f4a]'
+                ? 'bg-[#141917]/88 border-[#cfa359]'
+                : 'bg-[#111513]/80 border-[#585446]'
           }`}
         >
-          {/* Subtle inner guide ring + 4 directional SVG ticks */}
+          {/* Engraved Brass Compass Dial Ring & 8 Graduation Ticks */}
           <svg
-            viewBox="0 0 108 108"
+            viewBox="0 0 112 112"
             className="absolute inset-0 w-full h-full pointer-events-none"
             aria-hidden="true"
           >
             <circle
-              cx="54"
-              cy="54"
+              cx="56"
+              cy="56"
+              r="49"
+              fill="none"
+              stroke="rgba(184, 146, 84, 0.25)"
+              strokeWidth="1"
+            />
+            <circle
+              cx="56"
+              cy="56"
               r="34"
               fill="none"
-              stroke="rgba(182, 174, 156, 0.2)"
+              stroke="rgba(196, 178, 138, 0.24)"
               strokeWidth="1"
               strokeDasharray="3 4"
             />
-            <path d="M54 11 L49 18 L59 18 Z" fill="rgba(196, 188, 168, 0.42)" />
-            <path d="M54 97 L49 90 L59 90 Z" fill="rgba(196, 188, 168, 0.42)" />
-            <path d="M11 54 L18 49 L18 59 Z" fill="rgba(196, 188, 168, 0.42)" />
-            <path d="M97 54 L90 49 L90 59 Z" fill="rgba(196, 188, 168, 0.42)" />
+            {[45, 135, 225, 315].map((deg) => (
+              <line
+                key={deg}
+                x1="56"
+                y1="9"
+                x2="56"
+                y2="14"
+                stroke="rgba(184, 146, 84, 0.45)"
+                strokeWidth="1.2"
+                transform={`rotate(${deg} 56 56)`}
+              />
+            ))}
+            <path d="M56 10 L51.5 17.5 L60.5 17.5 Z" fill="rgba(218, 184, 118, 0.56)" />
+            <path d="M56 102 L51.5 94.5 L60.5 94.5 Z" fill="rgba(218, 184, 118, 0.42)" />
+            <path d="M10 56 L17.5 51.5 L17.5 60.5 Z" fill="rgba(218, 184, 118, 0.42)" />
+            <path d="M102 56 L94.5 51.5 L94.5 60.5 Z" fill="rgba(218, 184, 118, 0.42)" />
           </svg>
 
-          {/* Draggable oxidized-brass thumb knob */}
+          {/* Machined Knurled Brass Thumb Cap */}
           <div
-            className={`w-11 h-11 rounded-full border pointer-events-none flex items-center justify-center shadow-lg ${
+            className={`w-11 h-11 rounded-full border pointer-events-none flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,235,190,0.28),0_4px_12px_rgba(0,0,0,0.65)] ${
               dragging
-                ? 'bg-[#6e482b] border-[#d6aa63]'
-                : 'bg-[#262c28] border-[#6a685b]'
+                ? 'bg-gradient-to-b from-[#8f5634] to-[#5d351d] border-[#e6be74]'
+                : 'bg-gradient-to-b from-[#343b36] to-[#1e2320] border-[#7e7259]'
             }`}
             style={{
               transform: `translate3d(${knobPos.x}px, ${knobPos.y}px, 0)`,
             }}
           >
-            <div className="w-3 h-3 rounded-full border border-[#c7b38a]/50" />
+            <div className="w-4 h-4 rounded-full border border-[#d6bc84]/55 flex items-center justify-center">
+              <div className="w-1.5 h-1.5 rounded-full bg-[#e6cb90]/75" />
+            </div>
           </div>
         </div>
       </div>
 
-      {/* RIGHT CONTEXTUAL INTERACTION BUTTON */}
+      {/* RIGHT CONTEXTUAL INTERACTION CONTROLS */}
       <div
         className={`fixed right-4 ${bottomOffsetClass} z-10 pointer-events-auto flex flex-col items-end gap-2 transition-all duration-200`}
       >
@@ -216,16 +251,14 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
             onClick={(e) => {
               e.stopPropagation();
               e.currentTarget.blur();
+              triggerHaptic(10);
               onLeaveCloset();
             }}
-            className="h-[58px] px-4 flex items-center gap-2 bg-[#2d3b34]/94 active:bg-[#3e5047] border border-[#6e877a] text-[#ebf1ed] text-xs font-medium tracking-wider touch-none cursor-pointer shadow-lg"
+            className="relative h-[58px] px-4 flex items-center gap-2 archival-plate text-[#ebf1ed] text-xs font-medium tracking-wider touch-none cursor-pointer active:scale-[0.97] transition-transform"
           >
-            <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-              <path d="M16 17l5-5-5-5" />
-              <path d="M21 12H9" />
-            </svg>
-            <span>走出壁櫥</span>
+            <CornerBrackets size={7} color="#8ba897" inset={2} />
+            <ExitDoorIcon className="w-5 h-5" />
+            <span>{t('hud.leaveCloset')}</span>
           </button>
         ) : (
           <>
@@ -233,20 +266,21 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
               <button
                 type="button"
                 data-testid="mobile-inspect-btn"
-                aria-label={`查看細節：${hoverTarget.label}`}
+                aria-label={t('mobile.inspectDetailAria', {
+                  label: localizeText(hoverTarget.label),
+                })}
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
                   e.currentTarget.blur();
+                  triggerHaptic(10);
                   onInspectCenter();
                 }}
-                className="min-h-[44px] min-w-[44px] px-3.5 flex items-center gap-1.5 bg-[#19201d]/92 active:bg-[#2a3530] border border-[#8e7448] text-[#e8dcc4] text-xs font-medium tracking-wider touch-none cursor-pointer shadow-md"
+                className="relative min-h-[44px] min-w-[44px] px-3.5 flex items-center gap-1.5 archival-plate-brass text-[#efe4cc] text-xs font-medium tracking-cta touch-none cursor-pointer active:scale-[0.97] transition-transform"
               >
-                <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0 text-[#d8b06c]" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                  <circle cx="11" cy="11" r="7" />
-                  <path d="M21 21l-4.3-4.3" />
-                </svg>
-                <span>查看細節</span>
+                <CornerBrackets size={6} color="#dfc07a" inset={2} />
+                <MagnifierIcon className="w-4 h-4 shrink-0 text-[#e0b86c]" />
+                <span>{t('mobile.inspectDetail')}</span>
               </button>
             )}
             <button
@@ -254,33 +288,36 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
               data-testid="mobile-interact-btn"
               aria-label={
                 hoverTarget
-                  ? `${hoverTarget.kind === 'inspect' ? '檢視' : '互動'}：${hoverTarget.label}`
-                  : '調查中央目標'
+                  ? `${hoverTarget.kind === 'inspect' ? t('mobile.inspect') : t('mobile.interact')}: ${localizeText(hoverTarget.label)}`
+                  : t('mobile.investigateAria')
               }
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
                 e.currentTarget.blur();
+                triggerHaptic(hoverTarget ? 12 : 8);
                 onInteractCenter();
               }}
-              className={`min-w-[78px] max-w-[144px] h-[60px] px-3.5 flex flex-col items-center justify-center gap-0.5 border touch-none cursor-pointer transition-colors shadow-lg ${
+              className={`relative min-w-[82px] max-w-[148px] h-[62px] px-3.5 flex flex-col items-center justify-center gap-0.5 touch-none cursor-pointer active:scale-[0.97] transition-all ${
                 hoverTarget
-                  ? 'bg-[#7d472a]/94 active:bg-[#995936] border-[#d6a660] text-[#faf1df]'
-                  : 'bg-[#161b18]/86 active:bg-[#252d29] border-[#4b524d] text-[#c7c2b6]'
+                  ? 'archival-cta text-[#fbf2e1]'
+                  : 'archival-plate text-[#d0cabd]'
               }`}
             >
+              <CornerBrackets size={7} color={hoverTarget ? '#f6dba6' : '#8c836e'} inset={2} />
               <div className="flex items-center gap-1.5">
-                <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                  <circle cx="12" cy="12" r="4" />
-                  <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
-                </svg>
-                <span className="text-xs font-semibold tracking-wider">
-                  {hoverTarget ? (hoverTarget.kind === 'inspect' ? '檢視' : '互動') : '調查'}
+                <TargetReticleIcon className="w-4 h-4 shrink-0" />
+                <span className="text-xs font-semibold tracking-cta">
+                  {hoverTarget
+                    ? hoverTarget.kind === 'inspect'
+                      ? t('mobile.inspect')
+                      : t('mobile.interact')
+                    : t('mobile.investigate')}
                 </span>
               </div>
               {hoverTarget && (
-                <span className="text-[10px] text-[#f0d8a8] max-w-[120px] truncate leading-tight">
-                  {hoverTarget.label}
+                <span className="text-[10px] text-[#f5dfae] max-w-[122px] truncate leading-tight">
+                  {localizeText(hoverTarget.label)}
                 </span>
               )}
             </button>

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { MaterialLibrary } from './materials';
 import { createBeveledPanel, createRustedDrum, createSlattedCrate } from './propKit';
 import { AmbientPickupDef, HiddenNicheDef } from '../game/v7Reinforcement';
+import { createDoorHardwareAssembly, MODULAR_DOOR_CLEARANCE_M } from './modular3dKit';
 
 /**
  * Independent Geometric State Variant Rig (v7 Section 3):
@@ -60,7 +61,7 @@ export function createDoorVariantRig(
   const root = new THREE.Group();
   root.name = `variant_rig_${objectId}`;
   const doorW = 1.04;
-  const doorH = 2.15;
+  const doorH = MODULAR_DOOR_CLEARANCE_M;
 
   // Shared worn jamb frame
   const jambMat = style === 'wood_plank' ? mats.darkWood : mats.darkIron;
@@ -72,6 +73,8 @@ export function createDoorVariantRig(
   const lintel = new THREE.Mesh(new THREE.BoxGeometry(doorW + 0.22, 0.1, 0.2), jambMat);
   lintel.position.set(0, doorH + 0.04, 0);
   root.add(lintel);
+
+  const hwVariantSeed = objectId.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0) % 24;
 
   const buildLeaf = (isOpen: boolean): THREE.Group => {
     const leafGroup = new THREE.Group();
@@ -85,7 +88,7 @@ export function createDoorVariantRig(
 
     const panel = new THREE.Group();
     if (style === 'barred') {
-      for (const ry of [0.12, 1.08, doorH - 0.12]) {
+      for (const ry of [0.12, 1.02, doorH - 0.12]) {
         const rail = new THREE.Mesh(new THREE.BoxGeometry(doorW - 0.06, 0.05, 0.05), mats.rustedIron);
         rail.position.set(0, ry, 0);
         panel.add(rail);
@@ -103,18 +106,15 @@ export function createDoorVariantRig(
       slab.position.set(0, doorH / 2, 0);
       panel.add(slab);
 
-      // Hardware accents by style
+      // Hardware accents by style + 24-variant hardware cluster
       if (style === 'watertight' || style === 'vault') {
         const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.015, 8, 16), mats.agedBrass);
-        wheel.position.set(0.12, 1.15, 0.05);
+        wheel.position.set(0.12, 1.12, 0.05);
         panel.add(wheel);
       } else {
-        const lockPlate = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.18, 0.075), mats.darkIron);
-        lockPlate.position.set(doorW * 0.34, 1.04, 0.01);
-        panel.add(lockPlate);
-        const lever = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.02, 0.04), mats.agedBrass);
-        lever.position.set(doorW * 0.3, 1.04, 0.05);
-        panel.add(lever);
+        const hwAssembly = createDoorHardwareAssembly(hwVariantSeed, mats);
+        hwAssembly.position.set(doorW * 0.34, 1.02, 0.032);
+        panel.add(hwAssembly);
       }
     }
 
@@ -333,18 +333,18 @@ export function createMechanismVariantRig(
       bonnet.position.set(0, 1.05, isOpen ? 0.12 : 0.08);
       g.add(bonnet);
       const wheelGrp = new THREE.Group();
-      wheelGrp.position.set(0, 1.05, isOpen ? 0.22 : 0.15);
+      wheelGrp.position.set(0, 1.05, isOpen ? 0.21 : 0.15);
       wheelGrp.rotation.z = isOpen ? Math.PI * 0.42 : 0;
-      wheelGrp.add(new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.025, 8, 20), mats.redIron));
+      wheelGrp.add(new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.018, 8, 20), mats.redIron));
       for (let i = 0; i < 4; i++) {
-        const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.42, 6), mats.redIron);
+        const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.29, 6), mats.redIron);
         spoke.rotation.z = (i / 4) * Math.PI;
         wheelGrp.add(spoke);
       }
       g.add(wheelGrp);
-      const gauge = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.04, 14), isOpen ? ledOnMat : ledOffMat);
+      const gauge = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.035, 14), isOpen ? ledOnMat : ledOffMat);
       gauge.rotation.x = Math.PI / 2;
-      gauge.position.set(0.2, 1.28, 0.06);
+      gauge.position.set(0.16, 1.24, 0.06);
       g.add(gauge);
       return g;
     };
@@ -459,34 +459,36 @@ export function createMechanismVariantRig(
   const buildPanelMech = (active: boolean): THREE.Group => {
     const g = new THREE.Group();
     g.name = `${objectId}_${active ? 'active' : 'neutral'}`;
-    const box = new THREE.Mesh(createBeveledPanel(0.52, 0.68, 0.16, 0.018, 0.008), mats.cabinetIron);
+    const boxW = kind === 'keypad' ? 0.34 : 0.44;
+    const boxH = kind === 'keypad' ? 0.46 : 0.58;
+    const box = new THREE.Mesh(createBeveledPanel(boxW, boxH, 0.12, 0.014, 0.006), mats.cabinetIron);
     box.position.y = 1.26;
     g.add(box);
     if (kind === 'keypad') {
-      const plate = new THREE.Mesh(createBeveledPanel(0.28, 0.36, 0.04, 0.01, 0.004), mats.agedBrass);
-      plate.position.set(0, 1.26, 0.09);
+      const plate = new THREE.Mesh(createBeveledPanel(0.22, 0.3, 0.03, 0.008, 0.003), mats.agedBrass);
+      plate.position.set(0, 1.26, 0.072);
       g.add(plate);
-      const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.07), active ? ledOnMat : ledOffMat);
-      screen.position.set(0, 1.38, 0.114);
+      const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.055), active ? ledOnMat : ledOffMat);
+      screen.position.set(0, 1.36, 0.09);
       g.add(screen);
       // 9 tactile keypad buttons
       for (let r = 0; r < 3; r++) {
         for (let c = 0; c < 3; c++) {
-          const btn = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.036, 0.018), mats.darkIron);
-          btn.position.set(-0.06 + c * 0.06, 1.28 - r * 0.055, 0.115);
+          const btn = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.028, 0.014), mats.darkIron);
+          btn.position.set(-0.046 + c * 0.046, 1.275 - r * 0.044, 0.092);
           g.add(btn);
         }
       }
     } else {
-      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.34, 8), mats.darkIron);
-      arm.position.set(0, active ? 1.12 : 1.38, 0.14);
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.28, 8), mats.darkIron);
+      arm.position.set(0, active ? 1.15 : 1.36, 0.12);
       arm.rotation.x = active ? 0.68 : -0.68;
       g.add(arm);
-      const grip = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 8), mats.redIron);
-      grip.position.set(0, active ? 1.0 : 1.5, 0.24);
+      const grip = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 8), mats.redIron);
+      grip.position.set(0, active ? 1.05 : 1.46, 0.21);
       g.add(grip);
-      const led = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 8), active ? ledOnMat : ledOffMat);
-      led.position.set(0.16, 1.5, 0.09);
+      const led = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), active ? ledOnMat : ledOffMat);
+      led.position.set(0.13, 1.46, 0.07);
       g.add(led);
     }
     return g;
@@ -825,7 +827,7 @@ export function createThemeSignatureProp(
           g.add(leg);
         }
       }
-      g.rotation.z = 0.24;
+      g.rotation.y = 0.38;
     } else if (slot === 1) {
       // Burlap mail sack stack
       const sack = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), mats.agedFabric);

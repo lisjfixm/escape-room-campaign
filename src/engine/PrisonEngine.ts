@@ -6,11 +6,32 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createMaterialLibrary, MaterialLibrary } from './materials';
 import { BuiltRoom } from './rooms/types';
+import { disposeRoomGeometries } from './roomHelpers';
 import { getLevelIdForRoom, loadRoomForLevel, prefetchLevel } from './levels';
 import { CAMPAIGN_ROOMS, getLevelMeta } from '../game/campaignData';
 import { GameState, RoomId } from '../game/types';
 import { DEFAULT_USER_SETTINGS, UserSettings } from '../game/settings';
-import { resolvePlayerMovement } from '../game/collision';
+import { resolveGraphicsProfile } from '../game/graphicsProfile';
+import {
+  AtmosphereParticleProfile,
+  resolveAtmosphereProfile,
+  resolveMotionScale,
+} from '../game/weatherProfile';
+import {
+  buildCornerBracketVertices,
+  computeFpsCameraMotion,
+  computeHoverReticlePulse,
+} from '../game/fpsFeel';
+import { ensureSafeSpawn, resolvePlayerMovement } from '../game/collision';
+import {
+  computeNeighborPlacement,
+  detectCrossedOpening,
+  DoorOpeningSpec,
+  NeighborPlacement,
+  normalizeAngle,
+  resolveConnectedMovement,
+  worldToNeighborLocal,
+} from '../game/roomConnection';
 import {
   advanceInspectTransition,
   CameraPoseSnapshot,
@@ -22,6 +43,8 @@ import {
   InspectSpec,
   Vec3Tuple,
 } from '../game/inspectCamera';
+import { computeFlashlightFrame } from '../game/flashlightFeel';
+import { shortestAngleDeltaDeg, yawToBearingDeg } from '../game/compassMath';
 
 export interface EngineHoverInfo {
   objectId: string;
@@ -45,6 +68,22 @@ export interface EngineCallbacks {
   onCaughtByLight: (roomId: RoomId) => void;
   onTickSecond: (elapsedDelta: number) => void;
   onLoadingChange?: (loading: boolean, label: string, error: string | null) => void;
+  onAutopilotArrived?: (objectId: string) => void;
+  onSeamlessRoomTransition?: (
+    targetRoom: RoomId,
+    entryPortalId: string | null,
+    isLevelExit: boolean,
+    fromRoom: RoomId,
+  ) => void;
+  onHeadingChange?: (bearingDeg: number) => void;
+}
+
+interface MountedNeighbor {
+  room: BuiltRoom;
+  opening: DoorOpeningSpec;
+  neighborOpening: DoorOpeningSpec;
+  placement: NeighborPlacement;
+  bridgeGroup: THREE.Group;
 }
 
 function getInteractionPriority(objectId: string, kind: 'action' | 'inspect' | 'dual'): number {
@@ -84,6 +123,58 @@ const _upVec = new THREE.Vector3(0, 1, 0);
 const _lookMat = new THREE.Matrix4();
 const _fromVec = new THREE.Vector3();
 const _toVec = new THREE.Vector3();
+const _autoTargetPos = new THREE.Vector3();
+const _autoBox = new THREE.Box3();
+const _hoverBox = new THREE.Box3();
+const _hoverCenter = new THREE.Vector3();
+const _hoverSize = new THREE.Vector3();
+const _farPlayerPos = new THREE.Vector3(9999, 1.65, 9999);
+
+/**
+ * Builds a clean doorway threshold sill (plus jamb/lintel reveals for wall-to-wall joints)
+ * so two adjoining rooms meet with zero visible gap, crack, or light leak.
+ */
+function createThresholdBridge(placement: NeighborPlacement, mats: MaterialLibrary): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'static_portal_threshold_bridge';
+  g.position.set(placement.jointX, 0, placement.jointZ);
+  g.rotation.y = placement.bridgeYaw;
+
+  const w = placement.bridgeWidth;
+  const h = placement.bridgeHeight;
+  const depth = placement.bridgeDepth;
+
+  // Floor threshold sill / walkway slab connecting Room A floor to Room B floor
+  const sill = new THREE.Mesh(
+    new THREE.BoxGeometry(w + 0.14, 0.016, depth + 0.08),
+    mats.concreteTrim,
+  );
+  sill.position.set(0, 0.008, 0);
+  sill.receiveShadow = true;
+  g.add(sill);
+
+  // Wall-to-wall interior doorway reveal liners (omitted on wide outdoor driveway gaps)
+  if (depth <= 0.95) {
+    const jambT = 0.04;
+    for (const sx of [-1, 1]) {
+      const jamb = new THREE.Mesh(
+        new THREE.BoxGeometry(jambT, h, depth + 0.02),
+        mats.concreteTrim,
+      );
+      jamb.position.set(sx * (w * 0.5 + jambT * 0.45), h * 0.5, 0);
+      jamb.receiveShadow = true;
+      g.add(jamb);
+    }
+    const soffit = new THREE.Mesh(
+      new THREE.BoxGeometry(w + jambT * 2, 0.04, depth + 0.02),
+      mats.concreteTrim,
+    );
+    soffit.position.set(0, h + 0.015, 0);
+    g.add(soffit);
+  }
+
+  return g;
+}
 
 function detectSoftwareGl(): boolean {
   const probe = document.createElement('canvas');
@@ -96,7 +187,7 @@ function detectSoftwareGl(): boolean {
   return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
 }
 
-const EYE_HEIGHT = 1.62; // 1.7m player eye height
+const EYE_HEIGHT = 1.65; // 1.65m player eye height (1 unit = 1 meter modular scale)
 const PLAYER_RADIUS = 0.34;
 const WALK_SPEED = 2.45;
 const TURN_SPEED = 1.85;
@@ -113,6 +204,11 @@ export class PrisonEngine {
   private isSoftwareGl: boolean;
 
   private activeRoom: BuiltRoom | null = null;
+  private neighborRooms = new Map<RoomId, MountedNeighbor>();
+  private neighborSeq = 0;
+  private targetBgColor = new THREE.Color(0x090b0a);
+  private targetFogColor = new THREE.Color(0x0b0e0d);
+  private targetFogDensity = 0.075;
   private currentState: GameState;
   private loadSeq = 0;
   private pendingRoomId: RoomId | null = null;
@@ -128,6 +224,8 @@ export class PrisonEngine {
   private targetPitch = -0.05;
   private walkDistance = 0;
   private lastStepCycle = 0;
+  private moveBlend = 0;
+  private strafeBlend = 0;
   private exposureTime = 0;
   private lastReportedDanger = false;
   private lastReportedRatio = 0;
@@ -135,7 +233,19 @@ export class PrisonEngine {
   // Flashlight & gentle close-up inspect fill light attached to camera
   private flashlight: THREE.SpotLight;
   private flashlightTarget: THREE.Object3D;
+  private flashlightBounce: THREE.PointLight;
+  private flashlightPower = 0;
+  private flashlightLagX = 0;
+  private flashlightLagY = 0;
+  private prevFrameYaw = -0.22;
+  private prevFramePitch = -0.05;
+  private lastReportedBearing = -999;
   private inspectLight: THREE.PointLight;
+
+  // Diegetic 3D world-space hover corner-bracket reticle + soft focus glint
+  private hoverReticle: THREE.LineSegments;
+  private hoverGlintLight: THREE.PointLight;
+  private hoverKind: 'action' | 'inspect' | 'dual' = 'action';
 
   // Smooth Close-Up Inspection Camera State (v3 section 0.10 + v7 pinch-zoom)
   private inspectMode: InspectMode = 'idle';
@@ -150,10 +260,16 @@ export class PrisonEngine {
   private inspectTargetQuat = new THREE.Quaternion();
   private inspectCurQuat = new THREE.Quaternion();
 
-  // Pooled dust motes
+  // Pooled chapter-specific dust/mist motes + outdoor nocturnal rain streaks
   private dustPoints: THREE.Points;
   private dustPositions: Float32Array;
   private dustVelocities: Float32Array;
+  private rainLines: THREE.LineSegments;
+  private rainPositions: Float32Array;
+  private rainSpeeds: Float32Array;
+  private currentAtmo: AtmosphereParticleProfile = resolveAtmosphereProfile('prison', false);
+  private reducedMotion = false;
+  private dustEnabledByProfile = true;
 
   // Input & raycasting (multi-touch safe: tracks one dedicated look pointer)
   private keys = new Set<string>();
@@ -170,9 +286,21 @@ export class PrisonEngine {
   private lastHoverId: string | null = null;
   private lastRaycastMs = 0;
 
+  // First-person Autopilot steering state
+  private autopilotTargetId: string | null = null;
+  private autopilotSpeedMult = 1;
+  private autopilotDwell = 0;
+  private autopilotElapsed = 0;
+  private autopilotFired = false;
+  private autopilotStuckTime = 0;
+  private autopilotDodgeSign = 1;
+
   // Loop & lifecycle
   private frameId = 0;
   private disposed = false;
+  private contextLost = false;
+  private isLowPowerMode = false;
+  private raycastIntervalMs = 110;
   private lastFrameTime = performance.now();
   private totalElapsed = 0;
   private secondAccum = 0;
@@ -182,28 +310,37 @@ export class PrisonEngine {
     container: HTMLElement,
     initialState: GameState,
     callbacks: EngineCallbacks,
+    initialSettings: UserSettings = DEFAULT_USER_SETTINGS,
   ) {
     this.container = container;
     this.currentState = initialState;
     this.callbacks = callbacks;
+    this.userSettings = { ...initialSettings };
     this.isSoftwareGl = detectSoftwareGl();
     this.isCoarsePointer =
       typeof window !== 'undefined' &&
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(pointer: coarse)').matches;
 
-    // Renderer configured per Three.js studio PBR & software-WebGL standards
+    const initialProfile = resolveGraphicsProfile({
+      qualityTier: this.userSettings.qualityTier,
+      isSoftwareGl: this.isSoftwareGl,
+      isCoarsePointer: this.isCoarsePointer,
+      devicePixelRatio: typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+    });
+    this.isLowPowerMode = initialProfile.isLowPower;
+    this.raycastIntervalMs = initialProfile.raycastIntervalMs;
+
+    // Renderer configured per Three.js studio PBR & low-power/software-WebGL budgets
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
-      powerPreference: 'high-performance',
+      antialias: !this.isSoftwareGl && !initialProfile.isLowPower,
+      powerPreference: initialProfile.isLowPower ? 'default' : 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
-    this.renderer.setPixelRatio(
-      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2),
-    );
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    this.renderer.setPixelRatio(initialProfile.pixelRatio);
+    this.renderer.shadowMap.enabled = initialProfile.enableShadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     const rect = container.getBoundingClientRect();
@@ -214,6 +351,7 @@ export class PrisonEngine {
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
     this.renderer.domElement.style.touchAction = 'none';
+    container.dataset.webglState = 'ok';
     container.appendChild(this.renderer.domElement);
 
     // Scene + restrained metallic/clearcoat IBL so puddles, porcelain, iron & brass gleam while shadows stay dark
@@ -230,8 +368,8 @@ export class PrisonEngine {
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
 
-    // Subtle filmic bloom post-processing on real GPUs (bypassed cleanly on Software WebGL for responsive verification)
-    if (!this.isSoftwareGl) {
+    // Subtle filmic bloom post-processing only when profile enables it (skipped on low-power mobile & software WebGL)
+    if (initialProfile.enableBloom) {
       this.composer = new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
       const bloomPass = new UnrealBloomPass(
@@ -244,12 +382,16 @@ export class PrisonEngine {
       this.composer.addPass(new OutputPass());
     }
 
-    // Handheld warm flashlight (toggled by player once picked up in Room 3)
-    this.flashlight = new THREE.SpotLight(0xffe1a8, 0, 12, Math.PI / 5.2, 0.55, 2.0);
+    // Handheld warm 1984 steel torch (toggled by player once picked up in Room 3)
+    this.flashlight = new THREE.SpotLight(0xffe1a8, 0, 13.5, Math.PI / 5.0, 0.58, 1.9);
+    this.flashlight.position.set(0.16, -0.14, -0.06);
     this.flashlightTarget = new THREE.Object3D();
-    this.flashlightTarget.position.set(0, 0, -2);
+    this.flashlightTarget.position.set(0.04, -0.04, -2.6);
+    this.flashlightBounce = new THREE.PointLight(0xffdca0, 0, 3.2, 2.0);
+    this.flashlightBounce.position.set(0.16, -0.12, -0.25);
     this.camera.add(this.flashlight);
     this.camera.add(this.flashlightTarget);
+    this.camera.add(this.flashlightBounce);
     this.flashlight.target = this.flashlightTarget;
 
     // Subtle short-range close-up inspection light (only ramps up during inspect mode)
@@ -260,8 +402,14 @@ export class PrisonEngine {
     // Shared procedural PBR material library
     this.mats = createMaterialLibrary(this.renderer);
 
-    // Pooled atmospheric dust motes drifting through volumetric shafts (zero per-frame allocation)
-    const dustCount = 88;
+    // Pooled atmospheric dust/mist motes tailored per chapter (zero per-frame allocation)
+    this.reducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.dustEnabledByProfile = initialProfile.enableDust;
+
+    const dustCount = 96;
     this.dustPositions = new Float32Array(dustCount * 3);
     this.dustVelocities = new Float32Array(dustCount * 3);
     for (let i = 0; i < dustCount; i++) {
@@ -275,18 +423,62 @@ export class PrisonEngine {
     const dustGeo = new THREE.BufferGeometry();
     dustGeo.setAttribute('position', new THREE.BufferAttribute(this.dustPositions, 3));
     const dustMat = new THREE.PointsMaterial({
-      size: 0.028,
+      size: 0.03,
       color: 0xe8e4d0,
       map: this.mats.dustMoteTexture,
       transparent: true,
-      opacity: 0.32,
+      opacity: 0.34,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       sizeAttenuation: true,
     });
     this.dustPoints = new THREE.Points(dustGeo, dustMat);
     this.dustPoints.name = 'static_dust_motes';
+    this.dustPoints.visible = initialProfile.enableDust;
     this.scene.add(this.dustPoints);
+
+    // Pooled nocturnal outdoor rain streaks (activated only in open-air wet weather zones)
+    const rainCount = 140;
+    this.rainPositions = new Float32Array(rainCount * 6);
+    this.rainSpeeds = new Float32Array(rainCount);
+    for (let i = 0; i < rainCount; i++) {
+      this.rainSpeeds[i] = 0.8 + Math.random() * 0.45;
+    }
+    const rainGeo = new THREE.BufferGeometry();
+    rainGeo.setAttribute('position', new THREE.BufferAttribute(this.rainPositions, 3));
+    const rainMat = new THREE.LineBasicMaterial({
+      color: 0xaec8e6,
+      transparent: true,
+      opacity: 0.32,
+      depthWrite: false,
+    });
+    this.rainLines = new THREE.LineSegments(rainGeo, rainMat);
+    this.rainLines.name = 'static_outdoor_rain_streaks';
+    this.rainLines.visible = false;
+    this.rainLines.frustumCulled = false;
+    this.scene.add(this.rainLines);
+
+    // Diegetic 3D chamfered brass corner-bracket highlight around aimed interactable
+    const reticleGeo = new THREE.BufferGeometry();
+    reticleGeo.setAttribute(
+      'position',
+      new THREE.BufferAttribute(buildCornerBracketVertices(0.22), 3),
+    );
+    const reticleMat = new THREE.LineBasicMaterial({
+      color: 0xe5bd6a,
+      transparent: true,
+      opacity: 0.56,
+      depthWrite: false,
+    });
+    this.hoverReticle = new THREE.LineSegments(reticleGeo, reticleMat);
+    this.hoverReticle.name = 'static_hover_reticle';
+    this.hoverReticle.visible = false;
+    this.hoverReticle.renderOrder = 6;
+    this.scene.add(this.hoverReticle);
+
+    this.hoverGlintLight = new THREE.PointLight(0xffe1a6, 0, 2.2, 2.0);
+    this.hoverGlintLight.name = 'static_hover_glint_light';
+    this.scene.add(this.hoverGlintLight);
 
     // Load initial room asynchronously via chapter code-splitting
     void this.loadRoom(initialState.currentRoom, initialState.entryPortalId);
@@ -306,18 +498,27 @@ export class PrisonEngine {
     this.userSettings = { ...settings };
     if (this.disposed) return;
 
-    const wantLow =
-      this.isSoftwareGl ||
-      settings.qualityTier === 'low' ||
-      (settings.qualityTier === 'auto' && this.isCoarsePointer);
+    const profile = resolveGraphicsProfile({
+      qualityTier: settings.qualityTier,
+      isSoftwareGl: this.isSoftwareGl,
+      isCoarsePointer: this.isCoarsePointer,
+      devicePixelRatio: typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+    });
+    this.isLowPowerMode = profile.isLowPower;
+    this.raycastIntervalMs = profile.raycastIntervalMs;
 
-    const maxDpr = wantLow ? 1.15 : Math.min(window.devicePixelRatio || 1, 2);
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : maxDpr);
+    this.renderer.setPixelRatio(profile.pixelRatio);
+    this.renderer.shadowMap.enabled = profile.enableShadows;
+    this.renderer.shadowMap.needsUpdate = profile.enableShadows;
+    this.dustEnabledByProfile = profile.enableDust;
+    this.dustPoints.visible = profile.enableDust;
+    this.rainLines.visible =
+      this.currentAtmo.rainStreaks && this.userSettings.qualityTier !== 'low';
 
-    if (wantLow && this.composer) {
+    if (!profile.enableBloom && this.composer) {
       this.composer.dispose();
       this.composer = null;
-    } else if (!wantLow && !this.isSoftwareGl && !this.composer) {
+    } else if (profile.enableBloom && !this.composer) {
       const rect = this.container.getBoundingClientRect();
       const w = Math.max(1, rect.width || window.innerWidth);
       const h = Math.max(1, rect.height || window.innerHeight);
@@ -326,6 +527,7 @@ export class PrisonEngine {
       this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(w, h), 0.34, 0.45, 0.86));
       this.composer.addPass(new OutputPass());
     }
+    this.handleResize();
   }
 
   public retryLoadCurrentRoom() {
@@ -334,6 +536,274 @@ export class PrisonEngine {
     } else {
       void this.loadRoom(this.currentState.currentRoom, this.currentState.entryPortalId);
     }
+  }
+
+  private updateRoomDataset() {
+    this.container.dataset.activeRoom = this.activeRoom?.roomId ?? '';
+    this.container.dataset.mountedNeighbors = [...this.neighborRooms.keys()].sort().join(',');
+  }
+
+  private clearNeighbors() {
+    this.neighborSeq++;
+    for (const mounted of this.neighborRooms.values()) {
+      this.scene.remove(mounted.room.group);
+      this.scene.remove(mounted.bridgeGroup);
+      disposeRoomGeometries(mounted.bridgeGroup);
+      mounted.room.dispose();
+    }
+    this.neighborRooms.clear();
+    this.updateRoomDataset();
+  }
+
+  private mountNeighborRoom(
+    active: BuiltRoom,
+    opening: DoorOpeningSpec,
+    builtNeighbor: BuiltRoom,
+  ) {
+    const neighborOpening =
+      builtNeighbor.openings.find(
+        (o) => o.targetRoom === active.roomId && o.portalId === opening.targetPortalId,
+      ) || builtNeighbor.openings.find((o) => o.targetRoom === active.roomId);
+
+    if (!neighborOpening) {
+      builtNeighbor.dispose();
+      return;
+    }
+
+    const placement = computeNeighborPlacement(opening, neighborOpening);
+    builtNeighbor.group.position.set(placement.offsetX, 0, placement.offsetZ);
+    builtNeighbor.group.rotation.set(0, placement.rotY, 0);
+    builtNeighbor.setNeighborMode?.(true, neighborOpening.portalId);
+    builtNeighbor.applyState(this.currentState);
+    builtNeighbor.update(0.016, this.totalElapsed, this.currentState, _farPlayerPos);
+
+    if (builtNeighbor.group.parent !== this.scene) {
+      this.scene.add(builtNeighbor.group);
+    }
+
+    const bridgeGroup = createThresholdBridge(placement, this.mats);
+    this.scene.add(bridgeGroup);
+
+    active.setNeighborMounted?.(opening.portalId, true);
+
+    this.neighborRooms.set(opening.targetRoom, {
+      room: builtNeighbor,
+      opening,
+      neighborOpening,
+      placement,
+      bridgeGroup,
+    });
+    this.updateRoomDataset();
+  }
+
+  private syncNeighborsForActiveRoom(reusable?: Map<RoomId, BuiltRoom>) {
+    const active = this.activeRoom;
+    if (!active) return;
+    const seq = ++this.neighborSeq;
+
+    const mountableOpenings = active.openings.filter(
+      (o) => !(active.roomId === 'room_05_gate' && o.isLevelExit),
+    );
+    const desiredIds = new Set<RoomId>(mountableOpenings.map((o) => o.targetRoom));
+    const pool = new Map<RoomId, BuiltRoom>(reusable);
+
+    // Harvest any currently mounted neighbors that are still adjacent; dispose the rest
+    for (const [id, mounted] of this.neighborRooms.entries()) {
+      this.scene.remove(mounted.bridgeGroup);
+      disposeRoomGeometries(mounted.bridgeGroup);
+      if (desiredIds.has(id) && !pool.has(id)) {
+        pool.set(id, mounted.room);
+      } else {
+        this.scene.remove(mounted.room.group);
+        mounted.room.dispose();
+      }
+    }
+    this.neighborRooms.clear();
+
+    // Dispose any reusable rooms that are not adjacent to the new active room
+    for (const [id, room] of pool.entries()) {
+      if (!desiredIds.has(id)) {
+        this.scene.remove(room.group);
+        room.dispose();
+        pool.delete(id);
+      }
+    }
+
+    for (const opening of mountableOpenings) {
+      const existing = pool.get(opening.targetRoom);
+      if (existing) {
+        pool.delete(opening.targetRoom);
+        this.mountNeighborRoom(active, opening, existing);
+      } else {
+        void loadRoomForLevel(opening.targetRoom, this.mats, this.isSoftwareGl)
+          .then((builtNeighbor) => {
+            if (this.disposed || seq !== this.neighborSeq || this.activeRoom !== active) {
+              builtNeighbor.dispose();
+              return;
+            }
+            if (this.neighborRooms.has(opening.targetRoom)) {
+              builtNeighbor.dispose();
+              return;
+            }
+            this.mountNeighborRoom(active, opening, builtNeighbor);
+          })
+          .catch(() => {
+            // Keep active room functional if an optional neighbor chunk fails to preload
+          });
+      }
+    }
+
+    this.updateRoomDataset();
+  }
+
+  private reseedDustMotes(built: BuiltRoom) {
+    const spec = CAMPAIGN_ROOMS[built.roomId];
+    const atmo = resolveAtmosphereProfile(spec?.theme ?? 'prison', Boolean(spec?.isOutdoor));
+    this.currentAtmo = atmo;
+
+    const dustMat = this.dustPoints.material as THREE.PointsMaterial;
+    dustMat.color.setHex(atmo.colorHex);
+    dustMat.size = atmo.size;
+    dustMat.opacity = atmo.opacity;
+    this.dustPoints.visible = this.dustEnabledByProfile;
+
+    const bx = built.bounds.maxX - built.bounds.minX;
+    const bz = built.bounds.maxZ - built.bounds.minZ;
+    const ySpan = Math.max(0.5, atmo.maxY - atmo.minY);
+    const count = this.dustPositions.length / 3;
+    for (let i = 0; i < count; i++) {
+      this.dustPositions[i * 3] = built.bounds.minX + Math.random() * bx;
+      this.dustPositions[i * 3 + 1] = atmo.minY + Math.random() * ySpan;
+      this.dustPositions[i * 3 + 2] = built.bounds.minZ + Math.random() * bz;
+      this.dustVelocities[i * 3] = atmo.baseVx + (Math.random() - 0.5) * atmo.spreadVx;
+      this.dustVelocities[i * 3 + 1] = atmo.baseVy + (Math.random() - 0.5) * atmo.spreadVy;
+      this.dustVelocities[i * 3 + 2] = atmo.baseVz + (Math.random() - 0.5) * atmo.spreadVz;
+    }
+    (this.dustPoints.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+
+    const rainMat = this.rainLines.material as THREE.LineBasicMaterial;
+    rainMat.color.setHex(atmo.rainColorHex);
+    rainMat.opacity = atmo.rainOpacity;
+    this.rainLines.visible = atmo.rainStreaks && this.userSettings.qualityTier !== 'low';
+
+    if (atmo.rainStreaks) {
+      const rCount = this.rainSpeeds.length;
+      const padX = Math.max(bx + 3.5, 8.5);
+      const padZ = Math.max(bz + 3.5, 8.5);
+      const cx = (built.bounds.minX + built.bounds.maxX) * 0.5;
+      const cz = (built.bounds.minZ + built.bounds.maxZ) * 0.5;
+      for (let i = 0; i < rCount; i++) {
+        const rx = cx + (Math.random() - 0.5) * padX;
+        const ry = 0.2 + Math.random() * 5.8;
+        const rz = cz + (Math.random() - 0.5) * padZ;
+        const streakLen = 0.24 + (i % 4) * 0.04;
+        const idx = i * 6;
+        this.rainPositions[idx] = rx;
+        this.rainPositions[idx + 1] = ry;
+        this.rainPositions[idx + 2] = rz;
+        this.rainPositions[idx + 3] = rx - atmo.rainWindX * 0.045;
+        this.rainPositions[idx + 4] = ry + streakLen;
+        this.rainPositions[idx + 5] = rz - atmo.rainWindZ * 0.045;
+      }
+      (this.rainLines.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+    }
+  }
+
+  /**
+   * Seamlessly promotes an already-mounted 3D neighbor room to become the active room
+   * with ZERO loading flash, preserving continuous camera pose when walking through an open doorway.
+   */
+  private promoteNeighborRoom(
+    targetRoomId: RoomId,
+    viaOpening: DoorOpeningSpec,
+    snapToPortalSpawn: boolean,
+  ): boolean {
+    const oldActive = this.activeRoom;
+    const mounted = this.neighborRooms.get(targetRoomId);
+    if (!oldActive || !mounted) return false;
+
+    this.neighborRooms.delete(targetRoomId);
+    this.scene.remove(mounted.bridgeGroup);
+    disposeRoomGeometries(mounted.bridgeGroup);
+
+    const nextRoom = mounted.room;
+    const placement = mounted.placement;
+
+    if (snapToPortalSpawn) {
+      const spawn =
+        nextRoom.portalSpawns[viaOpening.targetPortalId] || nextRoom.defaultSpawn;
+      const safeSpawn = ensureSafeSpawn(
+        spawn.x,
+        spawn.z,
+        PLAYER_RADIUS,
+        nextRoom.bounds,
+        nextRoom.colliders,
+      );
+      this.playerPos.set(safeSpawn.x, EYE_HEIGHT, safeSpawn.z);
+      this.yaw = spawn.yaw;
+      this.targetYaw = spawn.yaw;
+      this.pitch = -0.04;
+      this.targetPitch = -0.04;
+    } else {
+      const localPose = worldToNeighborLocal(
+        this.playerPos.x,
+        this.playerPos.z,
+        this.yaw,
+        placement,
+      );
+      this.playerPos.set(localPose.x, EYE_HEIGHT, localPose.z);
+      this.yaw = localPose.yaw;
+      this.targetYaw = normalizeAngle(this.targetYaw - placement.rotY);
+    }
+
+    // Snap promoted room cleanly to world origin and restore active shadow/sky/door modes
+    nextRoom.group.position.set(0, 0, 0);
+    nextRoom.group.rotation.set(0, 0, 0);
+    nextRoom.setNeighborMode?.(false, null);
+
+    this.activeRoom = nextRoom;
+    this.pendingRoomId = targetRoomId;
+    this.pendingEntryPortalId = viaOpening.targetPortalId;
+    this.exposureTime = 0;
+    this.lastReportedDanger = false;
+    this.lastReportedRatio = 0;
+    this.lastHoverId = null;
+    this.autopilotDwell = 0;
+    this.autopilotElapsed = 0;
+    this.autopilotFired = false;
+    this.autopilotStuckTime = 0;
+    this.forceResetInspect();
+
+    // Update smooth atmosphere lerp targets
+    this.targetBgColor.setHex(nextRoom.backgroundColor);
+    this.targetFogColor.setHex(nextRoom.fogColor);
+    this.targetFogDensity = nextRoom.fogDensity;
+
+    // Immediately sync camera to new local coordinates so there is zero 1-frame jump
+    this.camera.position.set(this.playerPos.x, EYE_HEIGHT, this.playerPos.z);
+    this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+
+    nextRoom.applyState(this.currentState);
+    this.reseedDustMotes(nextRoom);
+
+    // Keep the room we just walked out of mounted immediately behind us!
+    const reusable = new Map<RoomId, BuiltRoom>();
+    reusable.set(oldActive.roomId, oldActive);
+    this.syncNeighborsForActiveRoom(reusable);
+
+    // Prefetch cross-chapter chunks for the newly entered room
+    const roomMeta = CAMPAIGN_ROOMS[targetRoomId];
+    const curLevel = getLevelIdForRoom(targetRoomId);
+    if (roomMeta) {
+      for (const conn of roomMeta.connections) {
+        const targetLevel = getLevelIdForRoom(conn.targetRoom);
+        if (targetLevel !== curLevel) {
+          prefetchLevel(targetLevel);
+        }
+      }
+    }
+
+    return true;
   }
 
   public async loadRoom(roomId: RoomId, entryPortalId: string | null) {
@@ -347,7 +817,8 @@ export class PrisonEngine {
       : roomId;
     this.callbacks.onLoadingChange?.(true, roomLabel, null);
 
-    // Explicitly dispose outgoing room GPU resources before building incoming room (v7 Section 5.3)
+    // Explicitly dispose outgoing room and mounted neighbors before building incoming room
+    this.clearNeighbors();
     if (this.activeRoom) {
       this.scene.remove(this.activeRoom.group);
       this.activeRoom.dispose();
@@ -362,36 +833,55 @@ export class PrisonEngine {
       }
 
       this.activeRoom = built;
+      built.setNeighborMode?.(false, null);
       this.scene.add(built.group);
+      this.targetBgColor.setHex(built.backgroundColor);
+      this.targetFogColor.setHex(built.fogColor);
+      this.targetFogDensity = built.fogDensity;
       this.scene.background = new THREE.Color(built.backgroundColor);
       this.scene.fog = new THREE.FogExp2(built.fogColor, built.fogDensity);
 
       const spawn =
         (entryPortalId && built.portalSpawns[entryPortalId]) || built.defaultSpawn;
-      this.playerPos.set(spawn.x, EYE_HEIGHT, spawn.z);
+      const safeSpawn = ensureSafeSpawn(
+        spawn.x,
+        spawn.z,
+        PLAYER_RADIUS,
+        built.bounds,
+        built.colliders,
+      );
+      this.playerPos.set(safeSpawn.x, EYE_HEIGHT, safeSpawn.z);
       this.yaw = spawn.yaw;
       this.targetYaw = spawn.yaw;
       this.pitch = -0.04;
       this.targetPitch = -0.04;
+      this.camera.position.set(safeSpawn.x, EYE_HEIGHT, safeSpawn.z);
+      this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
       this.exposureTime = 0;
+      this.autopilotDwell = 0;
+      this.autopilotElapsed = 0;
+      this.autopilotFired = false;
+      this.autopilotStuckTime = 0;
       this.forceResetInspect();
 
-      // Reseed dust motes inside new room bounds
-      const bx = built.bounds.maxX - built.bounds.minX;
-      const bz = built.bounds.maxZ - built.bounds.minZ;
-      const count = this.dustPositions.length / 3;
-      for (let i = 0; i < count; i++) {
-        this.dustPositions[i * 3] = built.bounds.minX + Math.random() * bx;
-        this.dustPositions[i * 3 + 1] = 0.25 + Math.random() * 2.4;
-        this.dustPositions[i * 3 + 2] = built.bounds.minZ + Math.random() * bz;
-      }
-      (this.dustPoints.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+      this.reseedDustMotes(built);
 
       built.applyState(this.currentState);
-      if (!this.isSoftwareGl) {
-        this.renderer.compile(this.scene, this.camera);
-      }
+      this.updateRoomDataset();
+      // Mount all directly connected 1-hop neighbor rooms in live 3D space!
+      this.syncNeighborsForActiveRoom();
 
+      if (!this.contextLost) {
+        if (!this.isSoftwareGl) {
+          this.renderer.compile(this.scene, this.camera);
+        }
+        if (this.composer) {
+          this.composer.render();
+        } else {
+          this.renderer.render(this.scene, this.camera);
+        }
+        this.container.dataset.webglState = 'ok';
+      }
       this.callbacks.onLoadingChange?.(false, roomLabel, null);
 
       // Silent background prefetch of any adjacent cross-chapter level connected to this room
@@ -419,19 +909,43 @@ export class PrisonEngine {
     this.currentState = nextState;
 
     if (roomChanged) {
-      void this.loadRoom(nextState.currentRoom, nextState.entryPortalId);
+      const viaOpening = this.activeRoom?.openings.find(
+        (o) => o.targetRoom === nextState.currentRoom,
+      );
+      const promoted =
+        prevPhase === 'playing' &&
+        nextState.phase === 'playing' &&
+        viaOpening &&
+        this.neighborRooms.has(nextState.currentRoom)
+          ? this.promoteNeighborRoom(nextState.currentRoom, viaOpening, true)
+          : false;
+      if (!promoted) {
+        void this.loadRoom(nextState.currentRoom, nextState.entryPortalId);
+      }
     } else if (this.activeRoom) {
       this.activeRoom.applyState(nextState);
+      for (const mounted of this.neighborRooms.values()) {
+        mounted.room.applyState(nextState);
+      }
     }
 
     // Entering playing from title: snap cleanly to gameplay camera rig
     if (prevPhase === 'title' && nextState.phase === 'playing' && this.activeRoom) {
       const sp = this.activeRoom.defaultSpawn;
-      this.playerPos.set(sp.x, EYE_HEIGHT, sp.z);
+      const safeSp = ensureSafeSpawn(
+        sp.x,
+        sp.z,
+        PLAYER_RADIUS,
+        this.activeRoom.bounds,
+        this.activeRoom.colliders,
+      );
+      this.playerPos.set(safeSp.x, EYE_HEIGHT, safeSp.z);
       this.yaw = sp.yaw;
       this.targetYaw = sp.yaw;
       this.pitch = -0.04;
       this.targetPitch = -0.04;
+      this.camera.position.set(safeSp.x, EYE_HEIGHT, safeSp.z);
+      this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
       this.keys.clear();
     }
 
@@ -442,14 +956,52 @@ export class PrisonEngine {
       this.lookPointerId = null;
     }
 
-    // Update handheld flashlight intensity
+    // Reset reported compass bearing on room jump or phase transition
+    if (roomChanged || (prevPhase === 'title' && nextState.phase === 'playing')) {
+      this.prevFrameYaw = this.yaw;
+      this.prevFramePitch = this.pitch;
+      const b = Math.round(yawToBearingDeg(this.yaw));
+      this.lastReportedBearing = b;
+      this.callbacks.onHeadingChange?.(b);
+    }
+
+    // Immediate snap when flashlight is dropped/lost; smooth ramp-up runs in step()
     const hasFlashlight = nextState.inventory.includes('flashlight');
-    this.flashlight.intensity = hasFlashlight && nextState.flashlightOn ? 9.5 : 0;
+    if (!hasFlashlight) {
+      this.flashlightPower = 0;
+      this.flashlight.intensity = 0;
+      this.flashlightBounce.intensity = 0;
+    }
+
+    if (!roomChanged && this.activeRoom && !this.contextLost && prevPhase === 'title' && nextState.phase === 'playing') {
+      if (this.composer) {
+        this.composer.render();
+      } else {
+        this.renderer.render(this.scene, this.camera);
+      }
+    }
   }
 
   public setVirtualMove(forward: number, strafe: number) {
     this.virtualFwd = THREE.MathUtils.clamp(forward, -1, 1);
     this.virtualStrafe = THREE.MathUtils.clamp(strafe, -1, 1);
+  }
+
+  /**
+   * Directs the 3D first-person autopilot to smoothly walk toward and look at `objectId`.
+   * Pass `null` to stop autopilot steering immediately and return control to the player.
+   */
+  public setAutopilotTarget(objectId: string | null, speedMult = 1, forceRestart = false) {
+    this.autopilotSpeedMult = Math.max(0.5, Math.min(6, speedMult));
+    if (objectId === this.autopilotTargetId && !forceRestart) {
+      return;
+    }
+    this.autopilotTargetId = objectId;
+    this.autopilotDwell = 0;
+    this.autopilotElapsed = 0;
+    this.autopilotFired = false;
+    this.autopilotStuckTime = 0;
+    this.autopilotDodgeSign = 1;
   }
 
   public interactCenterTarget() {
@@ -836,6 +1388,85 @@ export class PrisonEngine {
 
   private onContextLost = (e: Event) => {
     e.preventDefault();
+    this.contextLost = true;
+    this.container.dataset.webglState = 'lost';
+    cancelAnimationFrame(this.frameId);
+    clearTimeout(this.frameId);
+    this.frameId = 0;
+    this.callbacks.onLoadingChange?.(true, '圖形環境暫時中斷，正在恢復渲染……', null);
+  };
+
+  private onContextRestored = () => {
+    if (this.disposed) return;
+    this.contextLost = false;
+    this.container.dataset.webglState = 'restored';
+    const profile = resolveGraphicsProfile({
+      qualityTier: this.userSettings.qualityTier,
+      isSoftwareGl: this.isSoftwareGl,
+      isCoarsePointer: this.isCoarsePointer,
+      devicePixelRatio: typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+    });
+    this.isLowPowerMode = profile.isLowPower;
+    this.raycastIntervalMs = profile.raycastIntervalMs;
+    this.renderer.setPixelRatio(profile.pixelRatio);
+    this.renderer.shadowMap.enabled = profile.enableShadows;
+    this.renderer.shadowMap.needsUpdate = profile.enableShadows;
+    this.dustEnabledByProfile = profile.enableDust;
+    this.dustPoints.visible = profile.enableDust;
+    this.rainLines.visible =
+      this.currentAtmo.rainStreaks && this.userSettings.qualityTier !== 'low';
+
+    try {
+      if (this.scene.environment) {
+        this.scene.environment.dispose();
+      }
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      pmrem.dispose();
+    } catch {
+      // Proceed even if environment rebuild is unavailable
+    }
+    try {
+      this.mats.refreshTextures();
+    } catch {
+      // Proceed even if texture flag refresh throws
+    }
+    try {
+      if (this.composer) {
+        this.composer.dispose();
+        this.composer = null;
+      }
+      if (profile.enableBloom) {
+        const rect = this.container.getBoundingClientRect();
+        const w = Math.max(1, rect.width || window.innerWidth);
+        const h = Math.max(1, rect.height || window.innerHeight);
+        this.composer = new EffectComposer(this.renderer);
+        this.composer.addPass(new RenderPass(this.scene, this.camera));
+        this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(w, h), 0.34, 0.45, 0.86));
+        this.composer.addPass(new OutputPass());
+      }
+    } catch {
+      this.composer = null;
+    }
+    this.handleResize();
+    this.retryLoadCurrentRoom();
+    if (!document.hidden && this.frameId === 0) {
+      this.lastFrameTime = performance.now();
+      this.tick();
+    }
+  };
+
+  private onVisibilityChange = () => {
+    this.onBlur();
+    if (this.disposed) return;
+    if (document.hidden) {
+      cancelAnimationFrame(this.frameId);
+      clearTimeout(this.frameId);
+      this.frameId = 0;
+    } else if (!this.contextLost && this.frameId === 0) {
+      this.lastFrameTime = performance.now();
+      this.tick();
+    }
   };
 
   private bindEvents() {
@@ -843,12 +1474,13 @@ export class PrisonEngine {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
-    document.addEventListener('visibilitychange', this.onBlur);
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
     dom.addEventListener('pointerdown', this.onPointerDown);
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerup', this.onPointerUp);
     window.addEventListener('pointercancel', this.onPointerCancel);
     dom.addEventListener('webglcontextlost', this.onContextLost);
+    dom.addEventListener('webglcontextrestored', this.onContextRestored);
   }
 
   private unbindEvents() {
@@ -856,34 +1488,76 @@ export class PrisonEngine {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
-    document.removeEventListener('visibilitychange', this.onBlur);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
     dom.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
     window.removeEventListener('pointercancel', this.onPointerCancel);
     dom.removeEventListener('webglcontextlost', this.onContextLost);
+    dom.removeEventListener('webglcontextrestored', this.onContextRestored);
   }
 
   private updateSimulation(dt: number, inspectDt: number) {
     if (!this.activeRoom) return;
     this.totalElapsed += dt;
 
-    // Animate drifting dust motes in-place (zero allocation)
+    // Animate chapter-themed dust/mist motes + outdoor rain streaks in-place (zero allocation)
+    const motionScale = resolveMotionScale(this.reducedMotion);
     const posArr = this.dustPositions;
     const velArr = this.dustVelocities;
     const b = this.activeRoom.bounds;
+    const atmo = this.currentAtmo;
     for (let i = 0; i < posArr.length; i += 3) {
-      posArr[i] += velArr[i] * dt;
-      posArr[i + 1] += velArr[i + 1] * dt;
-      posArr[i + 2] += velArr[i + 2] * dt;
+      posArr[i] += velArr[i] * dt * motionScale;
+      posArr[i + 1] += velArr[i + 1] * dt * motionScale;
+      posArr[i + 2] += velArr[i + 2] * dt * motionScale;
       if (posArr[i] < b.minX) posArr[i] = b.maxX;
       else if (posArr[i] > b.maxX) posArr[i] = b.minX;
-      if (posArr[i + 1] < 0.2) posArr[i + 1] = 2.6;
-      else if (posArr[i + 1] > 2.65) posArr[i + 1] = 0.25;
+      if (posArr[i + 1] < atmo.minY) posArr[i + 1] = atmo.maxY;
+      else if (posArr[i + 1] > atmo.maxY) posArr[i + 1] = atmo.minY;
       if (posArr[i + 2] < b.minZ) posArr[i + 2] = b.maxZ;
       else if (posArr[i + 2] > b.maxZ) posArr[i + 2] = b.minZ;
     }
     (this.dustPoints.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+
+    if (this.rainLines.visible) {
+      const rArr = this.rainPositions;
+      const rSpeeds = this.rainSpeeds;
+      const rCount = rSpeeds.length;
+      const minX = b.minX - 2.0;
+      const maxX = b.maxX + 2.0;
+      const minZ = b.minZ - 2.0;
+      const maxZ = b.maxZ + 2.0;
+      const wx = atmo.rainWindX * dt * motionScale;
+      const wz = atmo.rainWindZ * dt * motionScale;
+      const tailDx = -atmo.rainWindX * 0.042;
+      const tailDz = -atmo.rainWindZ * 0.042;
+
+      for (let i = 0; i < rCount; i++) {
+        const idx = i * 6;
+        const dy = -atmo.rainSpeed * rSpeeds[i] * dt * motionScale;
+        let x = rArr[idx] + wx;
+        let y = rArr[idx + 1] + dy;
+        let z = rArr[idx + 2] + wz;
+        if (y < 0.05) {
+          y = 5.4 + (i % 5) * 0.25;
+          x = minX + ((x - minX + 1.73 * (i + 1)) % Math.max(1, maxX - minX));
+          z = minZ + ((z - minZ + 2.17 * (i + 1)) % Math.max(1, maxZ - minZ));
+        }
+        if (x < minX) x = maxX;
+        else if (x > maxX) x = minX;
+        if (z < minZ) z = maxZ;
+        else if (z > maxZ) z = minZ;
+        const streakLen = 0.24 + (i % 4) * 0.04;
+        rArr[idx] = x;
+        rArr[idx + 1] = y;
+        rArr[idx + 2] = z;
+        rArr[idx + 3] = x + tailDx;
+        rArr[idx + 4] = y + streakLen;
+        rArr[idx + 5] = z + tailDz;
+      }
+      (this.rainLines.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+    }
 
     // Title screen: live world camera tour inside room_01_cell
     if (this.currentState.phase === 'title') {
@@ -973,9 +1647,22 @@ export class PrisonEngine {
         }
       }
 
-      // Keep ambient room lighting/animations alive without interrupting inspect
+      // Keep ambient room & mounted neighbor animations alive without interrupting inspect
       this.activeRoom.update(dt, this.totalElapsed, this.currentState, this.playerPos);
+      for (const mounted of this.neighborRooms.values()) {
+        mounted.room.update(dt, this.totalElapsed, this.currentState, _farPlayerPos);
+      }
       return;
+    }
+
+    // Smoothly blend scene background and exponential fog across seamless room transitions
+    const envK = 1 - Math.exp(-3.5 * dt);
+    if (this.scene.background instanceof THREE.Color) {
+      this.scene.background.lerp(this.targetBgColor, envK);
+    }
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.color.lerp(this.targetFogColor, envK);
+      this.scene.fog.density += (this.targetFogDensity - this.scene.fog.density) * envK;
     }
 
     // Keyboard turning (ArrowLeft / ArrowRight / Q)
@@ -1018,7 +1705,7 @@ export class PrisonEngine {
       const dx = (_forward.x * moveFwd + _right.x * moveStrafe) * WALK_SPEED * dt;
       const dz = (_forward.z * moveFwd + _right.z * moveStrafe) * WALK_SPEED * dt;
 
-      const resolved = resolvePlayerMovement(
+      const resolved = resolveConnectedMovement(
         this.playerPos.x,
         this.playerPos.z,
         dx,
@@ -1026,6 +1713,8 @@ export class PrisonEngine {
         PLAYER_RADIUS,
         this.activeRoom.bounds,
         this.activeRoom.colliders,
+        this.activeRoom.openings,
+        this.currentState,
       );
 
       const movedDist = Math.hypot(resolved.x - this.playerPos.x, resolved.z - this.playerPos.z);
@@ -1039,25 +1728,232 @@ export class PrisonEngine {
         this.lastStepCycle = cycle;
         this.callbacks.onStepSound(this.activeRoom.roomId);
       }
+
+      // Check seamless physical walk-through across any open doorway into its mounted 3D neighbor
+      const crossed = detectCrossedOpening(
+        this.playerPos.x,
+        this.playerPos.z,
+        this.activeRoom.openings,
+        this.currentState,
+      );
+      if (crossed) {
+        const fromRoom = this.activeRoom.roomId;
+        const promoted = this.promoteNeighborRoom(crossed.targetRoom, crossed, false);
+        if (promoted || crossed.isLevelExit) {
+          this.callbacks.onSeamlessRoomTransition?.(
+            crossed.targetRoom,
+            crossed.targetPortalId,
+            Boolean(crossed.isLevelExit),
+            fromRoom,
+          );
+        }
+      }
+    } else if (
+      this.autopilotTargetId &&
+      !this.autopilotFired &&
+      !this.currentState.activeModal &&
+      !this.currentState.isHidingInCloset &&
+      this.lookPointerId === null
+    ) {
+      // Smooth 3D Autopilot camera aiming + obstacle-dodging movement
+      const speed = this.autopilotSpeedMult;
+      this.autopilotElapsed += dt;
+      const target = this.activeRoom.interactables.find(
+        (t) => t.objectId === this.autopilotTargetId,
+      );
+
+      if (!target) {
+        if (this.autopilotElapsed >= 0.45 / speed) {
+          this.autopilotFired = true;
+          this.callbacks.onAutopilotArrived?.(this.autopilotTargetId);
+        }
+      } else {
+        target.mesh.updateWorldMatrix(true, false);
+        _autoBox.setFromObject(target.mesh);
+        if (!_autoBox.isEmpty()) {
+          _autoBox.getCenter(_autoTargetPos);
+        } else {
+          target.mesh.getWorldPosition(_autoTargetPos);
+        }
+
+        const dx = _autoTargetPos.x - this.playerPos.x;
+        const dz = _autoTargetPos.z - this.playerPos.z;
+        const horizDist = Math.hypot(dx, dz);
+
+        // Smooth shortest-arc yaw and pitch aiming
+        const desiredYaw = Math.atan2(-dx, -dz);
+        const yawDiff = Math.atan2(
+          Math.sin(desiredYaw - this.targetYaw),
+          Math.cos(desiredYaw - this.targetYaw),
+        );
+        const maxTurn = 3.1 * Math.min(2.6, 0.75 + 0.45 * speed) * dt;
+        this.targetYaw += THREE.MathUtils.clamp(yawDiff, -maxTurn, maxTurn);
+
+        const desiredPitch = THREE.MathUtils.clamp(
+          Math.atan2(_autoTargetPos.y - EYE_HEIGHT, Math.max(0.42, horizDist)),
+          -0.58,
+          0.42,
+        );
+        this.targetPitch +=
+          (desiredPitch - this.targetPitch) * (1 - Math.exp(-9 * Math.min(2.4, speed) * dt));
+
+        const isDoorOrPortal =
+          this.autopilotTargetId.startsWith('portal__') ||
+          this.autopilotTargetId.includes('door') ||
+          this.autopilotTargetId.includes('gate') ||
+          this.autopilotTargetId === 'fence';
+        const reachDist = isDoorOrPortal ? 1.65 : 1.48;
+
+        if (horizDist > reachDist) {
+          const walkMult = Math.min(2.35, 0.8 + 0.42 * speed);
+          const stepDist = WALK_SPEED * walkMult * dt;
+          let dirX = dx / Math.max(0.001, horizDist);
+          let dirZ = dz / Math.max(0.001, horizDist);
+
+          // Gentle tangential slide around beds/desks/crates if blocked
+          if (this.autopilotStuckTime > 0.22) {
+            const perpX = -dirZ * this.autopilotDodgeSign;
+            const perpZ = dirX * this.autopilotDodgeSign;
+            dirX = dirX * 0.45 + perpX * 0.89;
+            dirZ = dirZ * 0.45 + perpZ * 0.89;
+          }
+
+          const resolved = resolvePlayerMovement(
+            this.playerPos.x,
+            this.playerPos.z,
+            dirX * stepDist,
+            dirZ * stepDist,
+            PLAYER_RADIUS,
+            this.activeRoom.bounds,
+            this.activeRoom.colliders,
+          );
+          const movedDist = Math.hypot(
+            resolved.x - this.playerPos.x,
+            resolved.z - this.playerPos.z,
+          );
+          this.playerPos.x = resolved.x;
+          this.playerPos.z = resolved.z;
+          this.walkDistance += movedDist;
+
+          if (movedDist < stepDist * 0.25) {
+            this.autopilotStuckTime += dt;
+            if (this.autopilotStuckTime > 0.9) {
+              this.autopilotDodgeSign *= -1;
+              this.autopilotStuckTime = 0.25;
+            }
+          } else {
+            this.autopilotStuckTime = Math.max(0, this.autopilotStuckTime - dt * 2);
+          }
+
+          const cycle = Math.floor(this.walkDistance / 1.15);
+          if (cycle > this.lastStepCycle) {
+            this.lastStepCycle = cycle;
+            this.callbacks.onStepSound(this.activeRoom.roomId);
+          }
+        }
+
+        const withinReach = horizDist <= reachDist + 0.12 && Math.abs(yawDiff) < 0.3;
+        const timedOutInSight =
+          horizDist <= MAX_INTERACT_DIST && this.autopilotElapsed >= 1.9 / speed;
+        const hardTimeout = this.autopilotElapsed >= 3.1 / speed;
+
+        if (withinReach || timedOutInSight || hardTimeout) {
+          if (this.lastHoverId !== target.objectId) {
+            this.lastHoverId = target.objectId;
+            this.callbacks.onHoverChange({
+              objectId: target.objectId,
+              label: target.label,
+              distance: horizDist,
+              kind: target.kind || 'action',
+              inspect: target.inspect,
+            });
+          }
+          this.autopilotDwell += dt;
+          const dwellGoal = Math.max(0.14, 0.36 / speed);
+          if (this.autopilotDwell >= dwellGoal) {
+            this.autopilotFired = true;
+            this.callbacks.onAutopilotArrived?.(this.autopilotTargetId);
+          }
+        }
+      }
     }
 
-    // Distance-synced head bob + gentle organic idle breathing sway
-    const idleBreath = Math.sin(this.totalElapsed * 1.45) * 0.0055;
-    const bobOffset =
-      this.currentState.isHidingInCloset
-        ? -0.25
-        : Math.sin(this.walkDistance * 5.2) * 0.028 + idleBreath;
+    // Smooth damped walking blend & strafe banking for grounded first-person feel
+    const isActuallyMoving =
+      (moveFwd !== 0 || moveStrafe !== 0) &&
+      !this.currentState.activeModal &&
+      !this.currentState.isHidingInCloset;
+    const blendK = 1 - Math.exp(-9.5 * dt);
+    this.moveBlend += ((isActuallyMoving ? 1 : 0) - this.moveBlend) * blendK;
+    this.strafeBlend += ((isActuallyMoving ? moveStrafe : 0) - this.strafeBlend) * blendK;
+
+    const camMotion = computeFpsCameraMotion({
+      walkDistance: this.walkDistance,
+      elapsedSec: this.totalElapsed,
+      moveBlend: this.moveBlend,
+      strafeBlend: this.strafeBlend,
+      isHiding: this.currentState.isHidingInCloset,
+      reducedMotion: this.reducedMotion,
+    });
 
     if (this.currentState.isHidingInCloset) {
       // Gently tuck camera inside closet corner in Room 2
       this.camera.position.lerp(_lookTarget.set(-1.12, EYE_HEIGHT - 0.18, 0.4), 1 - Math.exp(-8 * dt));
     } else {
-      this.camera.position.set(this.playerPos.x, EYE_HEIGHT + bobOffset, this.playerPos.z);
+      const swayCos = Math.cos(this.yaw);
+      const swaySin = Math.sin(this.yaw);
+      this.camera.position.set(
+        this.playerPos.x + swayCos * camMotion.swayLateral,
+        EYE_HEIGHT + camMotion.bobY,
+        this.playerPos.z - swaySin * camMotion.swayLateral,
+      );
     }
-    this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+    this.camera.rotation.set(this.pitch, this.yaw, camMotion.rollZ, 'YXZ');
 
-    // Room animations & spotlight/patrol hazard check
+    // Handheld 1984 steel torch inertia, incandescent ramp-up & subtle close-range bounce fill
+    const yawDelta = this.yaw - this.prevFrameYaw;
+    const pitchDelta = this.pitch - this.prevFramePitch;
+    this.prevFrameYaw = this.yaw;
+    this.prevFramePitch = this.pitch;
+
+    const torchActive =
+      this.currentState.inventory.includes('flashlight') && this.currentState.flashlightOn;
+    const torch = computeFlashlightFrame({
+      active: torchActive,
+      currentPower: this.flashlightPower,
+      currentLagX: this.flashlightLagX,
+      currentLagY: this.flashlightLagY,
+      yawDelta,
+      pitchDelta,
+      dt,
+      elapsedSec: this.totalElapsed,
+      walkDistance: this.walkDistance,
+      moveBlend: this.moveBlend,
+      reducedMotion: this.reducedMotion,
+    });
+    this.flashlightPower = torch.nextPower;
+    this.flashlightLagX = torch.nextLagX;
+    this.flashlightLagY = torch.nextLagY;
+    this.flashlight.intensity = torch.intensity;
+    this.flashlightBounce.intensity = torch.bounceIntensity;
+    this.flashlight.position.set(torch.originX, torch.originY, torch.originZ);
+    this.flashlightTarget.position.set(torch.targetX, torch.targetY, torch.targetZ);
+
+    // Throttled compass heading callback (fires only when bearing shifts >= 2 deg)
+    const bearingDeg = yawToBearingDeg(this.yaw);
+    if (
+      this.lastReportedBearing < 0 ||
+      Math.abs(shortestAngleDeltaDeg(this.lastReportedBearing, bearingDeg)) >= 2
+    ) {
+      this.lastReportedBearing = Math.round(bearingDeg) % 360;
+      this.callbacks.onHeadingChange?.(this.lastReportedBearing);
+    }
+
+    // Room animations, live neighbor visuals & spotlight/patrol hazard check
     const hazard = this.activeRoom.update(dt, this.totalElapsed, this.currentState, this.playerPos);
+    for (const mounted of this.neighborRooms.values()) {
+      mounted.room.update(dt, this.totalElapsed, this.currentState, _farPlayerPos);
+    }
     if (hazard.inDanger) {
       this.exposureTime += dt;
       const ratio = Math.min(1, this.exposureTime / 1.8);
@@ -1071,7 +1967,14 @@ export class PrisonEngine {
         this.lastReportedDanger = false;
         this.lastReportedRatio = 0;
         if (hazard.resetPos) {
-          this.playerPos.set(hazard.resetPos[0], EYE_HEIGHT, hazard.resetPos[1]);
+          const safeReset = ensureSafeSpawn(
+            hazard.resetPos[0],
+            hazard.resetPos[1],
+            PLAYER_RADIUS,
+            this.activeRoom.bounds,
+            this.activeRoom.colliders,
+          );
+          this.playerPos.set(safeReset.x, EYE_HEIGHT, safeReset.z);
         }
         this.callbacks.onDangerState(false, '', 0);
         this.callbacks.onCaughtByLight(this.activeRoom.roomId);
@@ -1089,16 +1992,75 @@ export class PrisonEngine {
       }
     }
 
-    // Center crosshair raycast check at ~10Hz when not dragging
+    // Center crosshair raycast check (~9Hz desktop, ~6.5Hz low-power/mobile) when not dragging
     const now = performance.now();
-    if (this.lookPointerId === null && !this.currentState.activeModal && now - this.lastRaycastMs > 110) {
+    if (
+      this.lookPointerId === null &&
+      !this.currentState.activeModal &&
+      now - this.lastRaycastMs > this.raycastIntervalMs
+    ) {
       this.lastRaycastMs = now;
       const centerHit = this.raycastFromNdc(_rayOrigin.set(0, 0));
       const id = centerHit?.objectId ?? null;
+      if (centerHit) {
+        this.hoverKind = centerHit.kind;
+      }
       if (id !== this.lastHoverId) {
         this.lastHoverId = id;
         this.callbacks.onHoverChange(centerHit);
       }
+    }
+
+    // Update diegetic 3D brass corner-bracket reticle around aimed interactive target
+    let reticleVisible = false;
+    if (
+      this.lastHoverId &&
+      !this.currentState.activeModal &&
+      !this.currentState.isHidingInCloset &&
+      this.inspectMode === 'idle'
+    ) {
+      const target = this.activeRoom.interactables.find(
+        (it) => it.objectId === this.lastHoverId && it.mesh.visible,
+      );
+      if (target) {
+        target.mesh.updateWorldMatrix(true, false);
+        _hoverBox.setFromObject(target.mesh);
+        if (!_hoverBox.isEmpty()) {
+          _hoverBox.getCenter(_hoverCenter);
+          _hoverBox.getSize(_hoverSize);
+          const maxDim = Math.max(_hoverSize.x, _hoverSize.y, _hoverSize.z);
+          if (maxDim > 0.03 && maxDim < 4.4) {
+            const pulse = computeHoverReticlePulse(this.totalElapsed, this.reducedMotion);
+            const pad = 0.04;
+            this.hoverReticle.position.copy(_hoverCenter);
+            this.hoverReticle.scale.set(
+              (_hoverSize.x + pad) * pulse.scaleBoost,
+              (_hoverSize.y + pad) * pulse.scaleBoost,
+              (_hoverSize.z + pad) * pulse.scaleBoost,
+            );
+            const rMat = this.hoverReticle.material as THREE.LineBasicMaterial;
+            rMat.color.setHex(this.hoverKind === 'inspect' ? 0x9ac6e4 : 0xe5bd6a);
+            rMat.opacity = pulse.opacity;
+            this.hoverReticle.visible = true;
+
+            this.hoverGlintLight.position.set(
+              _hoverCenter.x + (this.playerPos.x - _hoverCenter.x) * 0.28,
+              _hoverCenter.y + 0.14,
+              _hoverCenter.z + (this.playerPos.z - _hoverCenter.z) * 0.28,
+            );
+            this.hoverGlintLight.color.setHex(
+              this.hoverKind === 'inspect' ? 0xcfe8ff : 0xffe0a2,
+            );
+            this.hoverGlintLight.intensity +=
+              (pulse.lightIntensity - this.hoverGlintLight.intensity) * (1 - Math.exp(-10 * dt));
+            reticleVisible = true;
+          }
+        }
+      }
+    }
+    if (!reticleVisible) {
+      this.hoverReticle.visible = false;
+      this.hoverGlintLight.intensity += (0 - this.hoverGlintLight.intensity) * (1 - Math.exp(-12 * dt));
     }
   }
 
@@ -1127,7 +2089,11 @@ export class PrisonEngine {
   }
 
   private tick = () => {
-    if (this.disposed) return;
+    if (this.disposed || this.contextLost) return;
+    if (typeof document !== 'undefined' && document.hidden) {
+      this.frameId = 0;
+      return;
+    }
     const now = performance.now();
     const rawDt = (now - this.lastFrameTime) / 1000;
     this.lastFrameTime = now;
@@ -1141,8 +2107,18 @@ export class PrisonEngine {
       this.renderer.render(this.scene, this.camera);
     }
 
+    const isObscuredOverlay =
+      this.currentState.phase === 'paused' ||
+      this.currentState.phase === 'gameover' ||
+      this.currentState.activeModal !== null;
+
     if (this.isSoftwareGl) {
       this.afterDraw(this.tick);
+    } else if (this.isLowPowerMode && isObscuredOverlay) {
+      // Conserve mobile/low-end GPU while a full-screen dialog or pause screen is open
+      this.frameId = window.setTimeout(() => {
+        if (!this.disposed) this.frameId = requestAnimationFrame(this.tick);
+      }, 100);
     } else {
       this.frameId = requestAnimationFrame(this.tick);
     }
@@ -1155,6 +2131,7 @@ export class PrisonEngine {
     this.resizeObserver.disconnect();
     this.unbindEvents();
 
+    this.clearNeighbors();
     if (this.activeRoom) {
       this.scene.remove(this.activeRoom.group);
       this.activeRoom.dispose();
@@ -1162,6 +2139,10 @@ export class PrisonEngine {
     }
     this.dustPoints.geometry.dispose();
     (this.dustPoints.material as THREE.Material).dispose();
+    this.rainLines.geometry.dispose();
+    (this.rainLines.material as THREE.Material).dispose();
+    this.hoverReticle.geometry.dispose();
+    (this.hoverReticle.material as THREE.Material).dispose();
     this.mats.dispose();
     if (this.scene.environment) {
       this.scene.environment.dispose();

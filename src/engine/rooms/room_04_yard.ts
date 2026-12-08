@@ -27,7 +27,13 @@ import {
   createVolumetricCone,
   createWaterDripSystem,
 } from '../fxKit';
+import {
+  createDeadTownTree,
+  createHorizonRidgeRing,
+  createNightSkyDome,
+} from '../outdoorKit';
 import { BuiltRoom, InteractableTarget } from './types';
+import { cardinalOutwardNormal } from '../../game/roomConnection';
 import { GameState } from '../../game/types';
 import { isPointInLightZone } from '../../game/collision';
 
@@ -46,28 +52,132 @@ export function buildRoom04Yard(
   const W = 10.0; // X: -5.0 .. +5.0
   const D = 8.0; // Z: -4.0 .. +4.0
 
-  // --- Damp Cracked Concrete Yard Ground (extended outer skirt so perimeter never floats in void) ---
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(W + 14, D + 14), mats.yardConcrete);
+  // --- Damp Cracked Concrete Yard Ground (exact WxD inner pad + recessed outer horizon skirt) ---
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.4, D + 0.4), mats.yardConcrete);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   ground.name = 'static_yard_ground';
   group.add(ground);
 
-  // Dark stormy night sky dome
-  const skyDomeMat = new THREE.MeshBasicMaterial({
-    color: 0x0d1216,
-    side: THREE.BackSide,
-    fog: false,
-  });
-  extraMats.push(skyDomeMat);
-  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(48, 16, 12), skyDomeMat);
-  skyDome.name = 'static_overcast_sky';
-  group.add(skyDome);
+  // --- Exterior Prison Compound Vista (hidden when mounted as neighbor room) ---
+  const yardExteriorGroup = new THREE.Group();
+  yardExteriorGroup.name = 'static_yard_exterior_world';
 
-  // --- South Perimeter Wall (Prison Building Facade with Entry Back Door from room_03_guard) ---
-  const southWall = createWallWithDoorway(W + 0.4, 3.6, 0.3, 0, 0.9, 2.1, mats.blockWall, 'static_building_south');
+  const yardOuterApron = new THREE.Mesh(new THREE.PlaneGeometry(W + 46, D + 46), mats.yardConcrete);
+  yardOuterApron.rotation.x = -Math.PI / 2;
+  yardOuterApron.position.y = -0.06;
+  yardOuterApron.name = 'static_yard_outer_apron';
+  yardExteriorGroup.add(yardOuterApron);
+
+  // Moonlit cloudy night sky dome + dark distant mountain/forest ridge ring
+  const skyDome = createNightSkyDome(extraMats, 'prison');
+  yardExteriorGroup.add(skyDome);
+  yardExteriorGroup.add(createHorizonRidgeRing(extraMats, 40, 6.8, 41));
+
+  // Distant Outer Prison Perimeter Wall with buttresses + Secondary 3-story Cellblock & Corner Watchtower
+  const outerWallN = new THREE.Mesh(new THREE.BoxGeometry(34, 5.4, 0.55), mats.concreteTrim);
+  outerWallN.position.set(0, 2.7, -D / 2 - 11.5);
+  yardExteriorGroup.add(outerWallN);
+  for (let px = -14; px <= 14; px += 4.0) {
+    const buttress = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.6, 0.82), mats.blockWall);
+    buttress.position.set(px, 2.8, -D / 2 - 11.4);
+    yardExteriorGroup.add(buttress);
+  }
+  const outerBarbed = createBarbedWireRun(mats, 34);
+  outerBarbed.position.set(0, 5.4, -D / 2 - 11.4);
+  yardExteriorGroup.add(outerBarbed);
+
+  const outerBlockE = new THREE.Mesh(new THREE.BoxGeometry(0.55, 5.4, 28), mats.concreteTrim);
+  outerBlockE.position.set(W / 2 + 10.5, 2.7, -3);
+  yardExteriorGroup.add(outerBlockE);
+  const outerBlockW = new THREE.Mesh(new THREE.BoxGeometry(0.55, 5.4, 28), mats.concreteTrim);
+  outerBlockW.position.set(-W / 2 - 10.5, 2.7, -3);
+  yardExteriorGroup.add(outerBlockW);
+
+  // Distant 3-story North-East Prison Cellblock Silhouette with dark/dim barred windows
+  const cellblockSilhouette = new THREE.Group();
+  cellblockSilhouette.position.set(11.5, 0, -D / 2 - 16.5);
+  const cbBody = new THREE.Mesh(new THREE.BoxGeometry(15.0, 9.6, 5.5), mats.blockWall);
+  cbBody.position.y = 4.8;
+  cellblockSilhouette.add(cbBody);
+  const cbRoof = new THREE.Mesh(new THREE.BoxGeometry(15.4, 0.4, 5.9), mats.concreteTrim);
+  cbRoof.position.y = 9.7;
+  cellblockSilhouette.add(cbRoof);
+  const cbWinDark = new THREE.MeshBasicMaterial({ color: 0x0b1015 });
+  const cbWinDim = new THREE.MeshBasicMaterial({ color: 0x4c422c });
+  extraMats.push(cbWinDark, cbWinDim);
+  for (let row = 0; row < 3; row++) {
+    for (let col = -3; col <= 3; col++) {
+      const wMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.85, 0.72),
+        row === 1 && col === -1 ? cbWinDim : cbWinDark,
+      );
+      wMesh.position.set(col * 1.9, 2.4 + row * 2.6, 2.78);
+      cellblockSilhouette.add(wMesh);
+    }
+  }
+  yardExteriorGroup.add(cellblockSilhouette);
+
+  // Second distant watchtower silhouette across NE perimeter corner + gnarled barren trees outside fence
+  const farTower = new THREE.Group();
+  farTower.position.set(W / 2 + 9.2, 0, -D / 2 - 10.2);
+  for (const sx of [-0.7, 0.7]) {
+    for (const sz of [-0.7, 0.7]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 6.2, 6), mats.darkIron);
+      leg.position.set(sx, 3.1, sz);
+      farTower.add(leg);
+    }
+  }
+  const farCab = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.1, 2.1), mats.corrugatedIron);
+  farCab.position.y = 7.2;
+  farTower.add(farCab);
+  const farRoof = new THREE.Mesh(new THREE.ConeGeometry(1.85, 0.85, 4), mats.rustedIron);
+  farRoof.rotation.y = Math.PI / 4;
+  farRoof.position.y = 8.65;
+  farTower.add(farRoof);
+  const farBeaconMat = new THREE.MeshBasicMaterial({ color: 0xe64838 });
+  extraMats.push(farBeaconMat);
+  const farBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), farBeaconMat);
+  farBeacon.position.y = 9.2;
+  farTower.add(farBeacon);
+  yardExteriorGroup.add(farTower);
+
+  for (const [tx, tz, s] of [
+    [-W / 2 - 4.8, -D / 2 - 5.2, 11],
+    [W / 2 + 4.4, -D / 2 - 4.8, 23],
+    [W / 2 + 5.6, 1.8, 37],
+    [-W / 2 - 5.2, 2.4, 53],
+    [-2.4, -D / 2 - 7.8, 71],
+  ] as [number, number, number][]) {
+    const deadTree = createDeadTownTree(mats, s);
+    deadTree.position.set(tx, -0.05, tz);
+    yardExteriorGroup.add(deadTree);
+  }
+
+  group.add(yardExteriorGroup);
+
+  // --- South Perimeter Wall (Genuine 2-Story 5.8m Prison Building Facade with Entry Back Door) ---
+  const southFacadeH = 5.8;
+  const southWall = createWallWithDoorway(
+    W + 0.4,
+    southFacadeH,
+    0.3,
+    0,
+    0.9,
+    2.1,
+    mats.blockWall,
+    'static_building_south',
+  );
   southWall.position.set(0, 0, D / 2 + 0.15);
   group.add(southWall);
+
+  // Horizontal 1st-to-2nd floor concrete belt course & roof parapet cornice
+  const southBelt = new THREE.Mesh(new THREE.BoxGeometry(W + 0.46, 0.16, 0.14), mats.concreteTrim);
+  southBelt.position.set(0, 3.08, D / 2 - 0.03);
+  group.add(southBelt);
+  const southParapet = new THREE.Mesh(new THREE.BoxGeometry(W + 0.56, 0.24, 0.42), mats.concreteTrim);
+  southParapet.position.set(0, southFacadeH + 0.06, D / 2 + 0.12);
+  group.add(southParapet);
 
   const entryDoorRig = createBarredDoor(mats, 'portal_yard_entry', true);
   entryDoorRig.root.position.set(0, 0, D / 2 + 0.02);
@@ -76,50 +186,43 @@ export function buildRoom04Yard(
   group.add(entryDoorRig.root);
   registerInteractable(interactables, entryDoorRig.hitBox, 'door_yard_entry', '返回警衛值班室');
 
-  // South Prison Building Facade Upper Details: 3 barred second-story cell windows, rain downspouts, floodlight & sign
-  for (const wx of [-3.2, 0, 3.2]) {
-    const winFrame = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.65, 0.14), mats.concreteTrim);
-    winFrame.position.set(wx, 2.85, D / 2 - 0.02);
+  // South Prison Building Facade Upper Details: 3 genuine 2nd-story barred cell windows at y=4.25m, downspouts & sign
+  for (const [idx, wx] of [-3.2, 0, 3.2].entries()) {
+    const wy = 4.25;
+    const winFrame = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.82, 0.16), mats.concreteTrim);
+    winFrame.position.set(wx, wy, D / 2 - 0.02);
     group.add(winFrame);
+    const winSill = new THREE.Mesh(new THREE.BoxGeometry(1.34, 0.09, 0.22), mats.concreteTrim);
+    winSill.position.set(wx, wy - 0.44, D / 2 - 0.05);
+    group.add(winSill);
     const winDark = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.98, 0.5),
-      new THREE.MeshBasicMaterial({ color: 0x131817 }),
+      new THREE.PlaneGeometry(1.04, 0.66),
+      new THREE.MeshBasicMaterial({ color: idx === 2 ? 0x3b3526 : 0x101518 }),
     );
     winDark.rotation.y = Math.PI;
-    winDark.position.set(wx, 2.85, D / 2 - 0.06);
+    winDark.position.set(wx, wy, D / 2 - 0.065);
     extraMats.push(winDark.material as THREE.Material);
     group.add(winDark);
     for (let b = -3; b <= 3; b++) {
-      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.54, 6), mats.rustedIron);
-      bar.position.set(wx + b * 0.14, 2.85, D / 2 - 0.08);
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.7, 6), mats.rustedIron);
+      bar.position.set(wx + b * 0.15, wy, D / 2 - 0.085);
       group.add(bar);
     }
   }
   for (const dx of [-4.6, 4.6]) {
-    const downspout = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 3.6, 8), mats.rustedIron);
-    downspout.position.set(dx, 1.8, D / 2 - 0.05);
+    const downspout = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, southFacadeH, 8), mats.rustedIron);
+    downspout.position.set(dx, southFacadeH / 2, D / 2 - 0.05);
     group.add(downspout);
   }
   const yardSconce = createCagedWallSconce(mats, extraMats, 0x000000, 0);
   yardSconce.rotation.y = Math.PI;
-  yardSconce.position.set(0, 2.34, D / 2 - 0.04);
+  yardSconce.position.set(0, 2.42, D / 2 - 0.04);
   group.add(yardSconce);
 
   const yardSign = createEnamelPlaque(mats, extraMats, '放風區・高壓電網', '嚴禁攀越鐵絲網', 0.62, 0.2, 'warning');
   yardSign.rotation.y = Math.PI;
   yardSign.position.set(-1.35, 1.75, D / 2 - 0.02);
   group.add(yardSign);
-
-  // Distant Outer Prison Perimeter Wall & Secondary Silhouette Buildings Beyond the Fence (horizon immersion)
-  const outerWallN = new THREE.Mesh(new THREE.BoxGeometry(28, 5.2, 0.5), mats.concreteTrim);
-  outerWallN.position.set(0, 2.6, -D / 2 - 9.5);
-  group.add(outerWallN);
-  const outerBlockE = new THREE.Mesh(new THREE.BoxGeometry(0.5, 5.2, 22), mats.concreteTrim);
-  outerBlockE.position.set(W / 2 + 8.5, 2.6, -2);
-  group.add(outerBlockE);
-  const outerBlockW = new THREE.Mesh(new THREE.BoxGeometry(0.5, 5.2, 22), mats.concreteTrim);
-  outerBlockW.position.set(-W / 2 - 8.5, 2.6, -2);
-  group.add(outerBlockW);
 
   // --- Lower 1.2m Concrete Retaining Walls + Coping Caps + Upper Chain-Link Fence + Concertina Barbed Wire ---
   const lowerH = 1.2;
@@ -445,23 +548,43 @@ export function buildRoom04Yard(
   group.add(drainGroup);
 
   // --- Static Yard Landmarks: Crooked Basketball Hoop, Bench, Trash Bin, Junk Pile, Bucket/Broom ---
-  // Crooked Netless Basketball Hoop (East-Center, x = 3.6, z = 0.6)
+  // Regulation-height (3.05m rim) weathered prison Basketball Hoop with steel cantilever mount & braces
   const hoopGroup = new THREE.Group();
   hoopGroup.name = 'static_basketball_hoop';
   hoopGroup.position.set(3.8, 0, 0.8);
   hoopGroup.rotation.y = -Math.PI / 2;
   addContactShadow(group, mats, 3.8, 0.8, 0.45, 0.45);
-  const hoopPole = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.08, 3.3, 10), mats.rustedIron);
-  hoopPole.position.y = 1.65;
-  hoopPole.rotation.z = 0.06; // slightly rusted crooked
+  const hoopFooting = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.14, 10), mats.concreteTrim);
+  hoopFooting.position.y = 0.07;
+  hoopGroup.add(hoopFooting);
+  const hoopPole = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.088, 3.62, 10), mats.rustedIron);
+  hoopPole.position.y = 1.81;
+  hoopPole.rotation.z = 0.025; // subtle age lean
   hoopPole.castShadow = true;
   hoopGroup.add(hoopPole);
-  const backboard = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.9, 0.06), mats.agedWood);
-  backboard.position.set(0.08, 3.15, 0.25);
+  // Horizontal cantilever mounting arm & diagonal support struts solidly attaching backboard to pole
+  const mountArm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.46), mats.darkIron);
+  mountArm.position.set(0.04, 3.24, 0.22);
+  hoopGroup.add(mountArm);
+  for (const sx of [-0.36, 0.36]) {
+    const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.62, 6), mats.darkIron);
+    strut.position.set(0.04 + sx * 0.5, 3.04, 0.22);
+    strut.rotation.x = 0.72;
+    strut.rotation.z = -sx * 0.55;
+    hoopGroup.add(strut);
+  }
+  const backboard = new THREE.Mesh(createBeveledPanel(1.62, 1.02, 0.055, 0.016, 0.006), mats.agedWood);
+  backboard.position.set(0.04, 3.38, 0.45);
   hoopGroup.add(backboard);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.018, 8, 16), mats.redIron);
+  const targetBox = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.42), mats.oldPaper);
+  targetBox.position.set(0.04, 3.24, 0.482);
+  hoopGroup.add(targetBox);
+  const rimBracket = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.14), mats.redIron);
+  rimBracket.position.set(0.04, 3.05, 0.52);
+  hoopGroup.add(rimBracket);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.225, 0.016, 8, 18), mats.redIron);
   rim.rotation.x = Math.PI / 2;
-  rim.position.set(0.08, 2.88, 0.52);
+  rim.position.set(0.04, 3.05, 0.74);
   hoopGroup.add(rim);
   group.add(hoopGroup);
 
@@ -516,40 +639,40 @@ export function buildRoom04Yard(
     caption: '斑駁木條長椅，木板經長年雨淋已龜裂，縫隙刻滿囚犯雜亂字痕。',
   });
 
-  // Weathered rusted outdoor lamp pole (East-South walkway, non-emissive)
+  // Full-scale 4.6m weathered outdoor yard lamp mast (East-South walkway, non-emissive)
   const lampPoleGroup = new THREE.Group();
   lampPoleGroup.name = 'inspect_lamp_pole';
   lampPoleGroup.position.set(4.35, 0, 1.95);
   addContactShadow(group, mats, 4.35, 1.95, 0.25, 0.25);
-  const poleBase = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 0.42, 10), mats.concreteTrim);
-  poleBase.position.y = 0.21;
+  const poleBase = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.48, 10), mats.concreteTrim);
+  poleBase.position.y = 0.24;
   lampPoleGroup.add(poleBase);
-  const poleShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.062, 3.2, 10), mats.rustedIron);
-  poleShaft.position.y = 1.8;
+  const poleShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.072, 4.35, 10), mats.rustedIron);
+  poleShaft.position.y = 2.42;
   lampPoleGroup.add(poleShaft);
   const lampArmCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 3.32, 0),
-    new THREE.Vector3(-0.22, 3.48, 0),
-    new THREE.Vector3(-0.52, 3.35, 0),
+    new THREE.Vector3(0, 4.52, 0),
+    new THREE.Vector3(-0.26, 4.74, 0),
+    new THREE.Vector3(-0.62, 4.58, 0),
   ]);
-  lampPoleGroup.add(new THREE.Mesh(new THREE.TubeGeometry(lampArmCurve, 10, 0.02, 7, false), mats.rustedIron));
-  const deadHood = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.14, 12), mats.darkIron);
-  deadHood.position.set(-0.54, 3.26, 0);
+  lampPoleGroup.add(new THREE.Mesh(new THREE.TubeGeometry(lampArmCurve, 10, 0.022, 7, false), mats.rustedIron));
+  const deadHood = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.16, 12), mats.darkIron);
+  deadHood.position.set(-0.64, 4.48, 0);
   lampPoleGroup.add(deadHood);
   const lampPoleHit = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.24, 0.24, 3.3, 8),
+    new THREE.CylinderGeometry(0.24, 0.24, 4.5, 8),
     new THREE.MeshBasicMaterial({ visible: false }),
   );
-  lampPoleHit.position.y = 1.65;
+  lampPoleHit.position.y = 2.25;
   lampPoleGroup.add(lampPoleHit);
   group.add(lampPoleGroup);
   registerInspectable(interactables, lampPoleHit, {
     id: 'inspect_lamp_pole',
     label: '鏽蝕路燈桿',
-    target: [4.35, 1.65, 1.95],
-    cameraPos: [3.2, 1.58, 1.4],
+    target: [4.35, 1.85, 1.95],
+    cameraPos: [3.2, 1.62, 1.4],
     fov: 52,
-    caption: '鐵鏽剝落的放風場路燈桿，檢修口已生鏽卡死，頂部燈罩早已熄滅。',
+    caption: '鐵鏽剝落的 4.6 公尺放風場路燈桿，檢修口已生鏽卡死，頂部燈罩早已熄滅。',
   });
 
   // Outdoor Rusted Prison Pull-up / Chin-up Exercise Bar Rig (East-Center, x = 2.6, z = -0.8)
@@ -691,24 +814,24 @@ export function buildRoom04Yard(
   broomStick.rotation.x = 0.14;
   group.add(broomStick);
 
-  // --- Full Lattice Steel Watchtower Cabin with Diagonal X-Bracing & Spun Parabolic Searchlight ---
+  // --- Full-Scale Lattice Steel Watchtower with Realistic 2.15m Standing Cabin, Observation Windows & Ladder ---
   const towerGroup = new THREE.Group();
-  towerGroup.position.set(-W / 2 - 1.1, 0, -D / 2 - 1.1);
-  for (const tx of [-0.65, 0.65]) {
-    for (const tz of [-0.65, 0.65]) {
-      const tPost = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.085, 6.0, 10), mats.rustedIron);
-      tPost.position.set(tx, 3.0, tz);
+  towerGroup.position.set(-W / 2 - 1.35, 0, -D / 2 - 1.35);
+  for (const tx of [-0.78, 0.78]) {
+    for (const tz of [-0.78, 0.78]) {
+      const tPost = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.095, 5.5, 10), mats.rustedIron);
+      tPost.position.set(tx, 2.75, tz);
       towerGroup.add(tPost);
     }
   }
   // Horizontal girt beams & diagonal X-brace truss rods across lower tower bays
   for (const ty of [1.8, 3.6, 5.2]) {
-    for (const side of [-0.65, 0.65]) {
-      const hBarX = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1.32, 6), mats.darkIron);
+    for (const side of [-0.78, 0.78]) {
+      const hBarX = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 1.58, 6), mats.darkIron);
       hBarX.rotation.z = Math.PI / 2;
       hBarX.position.set(0, ty, side);
       towerGroup.add(hBarX);
-      const hBarZ = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1.32, 6), mats.darkIron);
+      const hBarZ = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 1.58, 6), mats.darkIron);
       hBarZ.rotation.x = Math.PI / 2;
       hBarZ.position.set(side, ty, 0);
       towerGroup.add(hBarZ);
@@ -716,45 +839,107 @@ export function buildRoom04Yard(
   }
   for (const bayY of [2.7, 4.4]) {
     for (const sgn of [-1, 1]) {
-      const diagX = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 2.2, 6), mats.rustedIron);
-      diagX.position.set(0, bayY, 0.65);
-      diagX.rotation.z = sgn * 0.65;
+      const diagX = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 2.38, 6), mats.rustedIron);
+      diagX.position.set(0, bayY, 0.78);
+      diagX.rotation.z = sgn * 0.68;
       towerGroup.add(diagX);
-      const diagZ = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 2.2, 6), mats.rustedIron);
-      diagZ.position.set(0.65, bayY, 0);
-      diagZ.rotation.x = sgn * 0.65;
+      const diagZ = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 2.38, 6), mats.rustedIron);
+      diagZ.position.set(0.78, bayY, 0);
+      diagZ.rotation.x = sgn * 0.68;
       towerGroup.add(diagZ);
     }
   }
-  const cabinFloor = new THREE.Mesh(createBeveledPanel(1.88, 0.14, 1.88, 0.03, 0.01), mats.concreteTrim);
-  cabinFloor.position.y = 5.4;
-  towerGroup.add(cabinFloor);
-  // Catwalk safety handrail around watchtower balcony
-  for (const side of [-0.88, 0.88]) {
-    const rX = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.76, 6), mats.rustedIron);
-    rX.rotation.z = Math.PI / 2;
-    rX.position.set(0, 6.28, side);
-    towerGroup.add(rX);
-    const rZ = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.76, 6), mats.rustedIron);
-    rZ.rotation.x = Math.PI / 2;
-    rZ.position.set(side, 6.28, 0);
-    towerGroup.add(rZ);
+  // Vertical steel access ladder along east face of watchtower
+  for (const lx of [0.84, 1.12]) {
+    const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 5.5, 6), mats.darkIron);
+    rail.position.set(lx, 2.75, 0.78);
+    towerGroup.add(rail);
   }
-  const cabinBox = new THREE.Mesh(createBeveledPanel(1.42, 1.35, 1.42, 0.025, 0.01), mats.corrugatedIron);
-  cabinBox.position.y = 6.12;
-  towerGroup.add(cabinBox);
-  const cabinRoof = new THREE.Mesh(new THREE.ConeGeometry(1.42, 0.65, 4), mats.rustedIron);
+  for (let ry = 0.45; ry <= 5.25; ry += 0.35) {
+    const rung = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.28, 6), mats.rustedIron);
+    rung.rotation.z = Math.PI / 2;
+    rung.position.set(0.98, ry, 0.78);
+    towerGroup.add(rung);
+  }
+  const cabinFloor = new THREE.Mesh(createBeveledPanel(2.38, 0.16, 2.38, 0.03, 0.01), mats.concreteTrim);
+  cabinFloor.position.y = 5.42;
+  towerGroup.add(cabinFloor);
+  // Catwalk safety handrail (1.0m guard height) around watchtower balcony
+  for (const side of [-1.12, 1.12]) {
+    for (const railY of [5.92, 6.42]) {
+      const rX = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 2.24, 6), mats.rustedIron);
+      rX.rotation.z = Math.PI / 2;
+      rX.position.set(0, railY, side);
+      towerGroup.add(rX);
+      const rZ = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 2.24, 6), mats.rustedIron);
+      rZ.rotation.x = Math.PI / 2;
+      rZ.position.set(side, railY, 0);
+      towerGroup.add(rZ);
+    }
+    for (const postPos of [-1.12, 0, 1.12]) {
+      const st = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.96, 6), mats.darkIron);
+      st.position.set(postPos, 5.95, side);
+      towerGroup.add(st);
+    }
+  }
+  // Realistic 2.15m tall guard cabin (lower steel waist + wrap-around dark glass observation band + fascia)
+  const cabinWaist = new THREE.Mesh(createBeveledPanel(1.86, 0.96, 1.86, 0.025, 0.01), mats.corrugatedIron);
+  cabinWaist.position.y = 5.98;
+  towerGroup.add(cabinWaist);
+  const obsGlassMat = new THREE.MeshStandardMaterial({
+    color: 0x16222c,
+    roughness: 0.2,
+    metalness: 0.45,
+  });
+  extraMats.push(obsGlassMat);
+  const cabinGlass = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.84, 1.78), obsGlassMat);
+  cabinGlass.position.y = 6.88;
+  towerGroup.add(cabinGlass);
+  for (const cx of [-0.88, 0.88]) {
+    for (const cz of [-0.88, 0.88]) {
+      const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.9, 0.09), mats.darkIron);
+      mullion.position.set(cx, 6.88, cz);
+      towerGroup.add(mullion);
+    }
+  }
+  const cabinFascia = new THREE.Mesh(createBeveledPanel(1.94, 0.35, 1.94, 0.02, 0.01), mats.corrugatedIron);
+  cabinFascia.position.y = 7.46;
+  towerGroup.add(cabinFascia);
+  const cabinRoof = new THREE.Mesh(new THREE.ConeGeometry(1.86, 0.88, 4), mats.rustedIron);
   cabinRoof.rotation.y = Math.PI / 4;
-  cabinRoof.position.y = 7.12;
+  cabinRoof.position.y = 8.06;
   towerGroup.add(cabinRoof);
+  const towerBeaconMat = new THREE.MeshBasicMaterial({ color: 0xf04838 });
+  extraMats.push(towerBeaconMat);
+  const towerBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), towerBeaconMat);
+  towerBeacon.position.y = 8.58;
+  towerGroup.add(towerBeacon);
   group.add(towerGroup);
 
-  // Cylindrical spun-steel parabolic searchlight drum + glowing glass lens
+  // Steel swivel yoke pedestal mounted directly onto the SE watchtower balcony handrail corner
+  const searchlightMountX = -W / 2 - 0.23;
+  const searchlightMountZ = -D / 2 - 0.23;
+  const mountPost = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.042, 0.22, 8), mats.darkIron);
+  mountPost.position.set(searchlightMountX, 6.44, searchlightMountZ);
+  group.add(mountPost);
+  const mountYoke = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.04, 0.16), mats.darkIron);
+  mountYoke.position.set(searchlightMountX, 6.55, searchlightMountZ);
+  group.add(mountYoke);
+
+  // Cylindrical spun-steel parabolic searchlight drum + brass aperture bezel, cooling fins & glowing lens
   const lampHead = new THREE.Group();
-  lampHead.position.set(-W / 2 - 0.4, 5.75, -D / 2 - 0.4);
+  lampHead.position.set(searchlightMountX, 6.66, searchlightMountZ);
   const drumGeo = new THREE.CylinderGeometry(0.22, 0.16, 0.42, 18);
   drumGeo.rotateX(Math.PI / 2);
   lampHead.add(new THREE.Mesh(drumGeo, mats.darkIron));
+  const frontBezel = new THREE.Mesh(new THREE.TorusGeometry(0.215, 0.018, 8, 20), mats.agedBrass);
+  frontBezel.position.z = 0.21;
+  lampHead.add(frontBezel);
+  for (const rz of [-0.14, -0.06]) {
+    const finRing = new THREE.Mesh(new THREE.TorusGeometry(0.185, 0.01, 6, 16), mats.rustedIron);
+    finRing.position.z = rz;
+    lampHead.add(finRing);
+  }
   const lensMat = new THREE.MeshBasicMaterial({ color: 0xf4f7dc });
   extraMats.push(lensMat);
   const lens = new THREE.Mesh(new THREE.CircleGeometry(0.19, 16), lensMat);
@@ -783,7 +968,7 @@ export function buildRoom04Yard(
   group.add(searchTarget);
 
   const searchlight = new THREE.SpotLight(0xedf4d4, 34.0, 20.0, Math.PI * 0.16, 0.55, 1.45);
-  searchlight.position.set(-W / 2 - 0.4, 5.65, -D / 2 - 0.4);
+  searchlight.position.set(searchlightMountX, 6.58, searchlightMountZ);
   searchlight.target = searchTarget;
   if (!isSoftwareGl) {
     searchlight.castShadow = true;
@@ -805,8 +990,10 @@ export function buildRoom04Yard(
   searchDisc.name = 'static_watchtower_searchlight';
   group.add(searchDisc);
 
-  // --- Very Subtle Night Ambient Moonlight (Yard Stays Dark Outside Searchlight!) ---
-  const ambientNight = new THREE.AmbientLight(0x162028, 0.16);
+  // --- Night Moonlight Hemisphere + Subtle Ambient (Yard Stays Atmospheric Outside Searchlight!) ---
+  const hemiNight = new THREE.HemisphereLight(0x3a5270, 0x121614, 0.36);
+  group.add(hemiNight);
+  const ambientNight = new THREE.AmbientLight(0x162028, 0.14);
   group.add(ambientNight);
 
   // Animations
@@ -872,11 +1059,15 @@ export function buildRoom04Yard(
     towerVolCone.mesh.scale.set(1, Math.max(2, beamDist - 0.22), 1);
     towerVolCone.material.uniforms.uTime.value = elapsed;
 
-    // Subtle night wind rustling weeds, placed climbing rope & raindrop puddle ripples
+    // Subtle night wind rustling weeds, placed climbing rope, pulsing tower aviation beacons & rain ripples
     weedClumps.rotation.z = Math.sin(elapsed * 1.35) * 0.016;
     if (placedRope.visible) {
       placedRope.rotation.z = Math.sin(elapsed * 1.6) * 0.025;
     }
+    const nearBeaconGlow = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(elapsed * 2.4), 3);
+    towerBeaconMat.color.setRGB(0.94 * nearBeaconGlow, 0.24 * nearBeaconGlow, 0.18 * nearBeaconGlow);
+    const farBeaconGlow = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(elapsed * 2.1 + 1.4), 3);
+    farBeaconMat.color.setRGB(0.9 * farBeaconGlow, 0.22 * farBeaconGlow, 0.16 * farBeaconGlow);
     yardRain1.update(elapsed);
     yardRain2.update(elapsed);
 
@@ -927,6 +1118,41 @@ export function buildRoom04Yard(
         label: '鑽過鐵絲網進入大門警衛亭',
       },
     ],
+    openings: [
+      {
+        portalId: 'door_yard_entry',
+        targetRoom: 'room_03_guard',
+        targetPortalId: 'door_to_yard',
+        side: 'south',
+        anchorX: 0,
+        anchorZ: D / 2,
+        ...cardinalOutwardNormal('south'),
+        width: 0.9,
+        height: 2.1,
+        wallThickness: 0.3,
+        isOpen: (s) => s.objects.back_door === 'open',
+      },
+      {
+        portalId: 'door_yard_exit_back',
+        targetRoom: 'room_05_gate',
+        targetPortalId: 'door_gate_entry',
+        side: 'north',
+        anchorX: 1.5,
+        anchorZ: -D / 2,
+        ...cardinalOutwardNormal('north'),
+        width: 1.4,
+        height: 2.1,
+        wallThickness: 0.26,
+        isOpen: (s) => s.objects.fence === 'cut',
+      },
+    ],
+    setNeighborMode: (isNeighbor, sharedPortalId) => {
+      yardExteriorGroup.visible = !isNeighbor;
+      entryDoorRig.root.visible = !(isNeighbor && sharedPortalId === 'door_yard_entry');
+      if (!isSoftwareGl) {
+        searchlight.castShadow = !isNeighbor;
+      }
+    },
     backgroundColor: 0x0d1216,
     fogColor: 0x0d1216,
     fogDensity: 0.048,

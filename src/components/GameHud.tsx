@@ -1,18 +1,24 @@
 import React, { useState } from 'react';
-import { GameState, ItemId, RoomId } from '../game/types';
+import { GameState, ItemId, LevelId, RoomId } from '../game/types';
 import { ITEM_META } from '../game/catalog';
 import {
   CAMPAIGN_ITEMS_META,
   CAMPAIGN_ROOMS,
   getLevelMeta,
 } from '../game/campaignData';
-import { getCurrentObjective } from '../game/gameState';
 import { ProgressiveHintResult } from '../game/hintEngine';
 import { UserSettings } from '../game/settings';
+import { useI18n } from '../game/i18nContext';
+import type { UiKey } from '../game/i18n';
+import type { AutoPlaySpeed } from '../game/autoPlayPlanner';
 import { EngineHoverInfo } from '../engine/PrisonEngine';
 import {
+  AutoPlayIcon,
   CampaignItemIconSvg,
+  ChaptersIcon,
   ChevronIcon,
+  CompassNeedleIcon,
+  EscapementIcon,
   FlashlightIcon,
   HintIcon,
   ItemIconSvg,
@@ -22,11 +28,14 @@ import {
   PauseIcon,
   SoundIcon,
 } from './Icons';
+import { CornerBrackets, RelicSocketStrip } from './UiOrnament';
 import { MobileControls, useIsMobileControlMode } from './MobileControls';
+import { CompassTape } from './CompassTape';
 
 interface GameHudProps {
   state: GameState;
   hoverTarget: EngineHoverInfo | null;
+  headingDeg: number;
   settings: UserSettings;
   activeHint: ProgressiveHintResult | null;
   dangerInfo: { inDanger: boolean; label: string; ratio: number };
@@ -37,6 +46,7 @@ interface GameHudProps {
   onRequestHint: () => void;
   onDismissHint: () => void;
   onToggleFlashlight: () => void;
+  onOpenChapterSelect: (initialLevel?: LevelId) => void;
   onOpenNotebook: (tab?: 'map' | 'clues' | 'collectibles') => void;
   onPause: () => void;
   onSelectItem: (itemId: ItemId | null) => void;
@@ -48,11 +58,19 @@ interface GameHudProps {
   onInteractCenter: () => void;
   onInspectCenter: () => void;
   isInspecting: boolean;
+  autoPlayEnabled: boolean;
+  autoPlaySpeed: AutoPlaySpeed;
+  autoPlayCollectRelics: boolean;
+  autoPlayStepKey: string | null;
+  onToggleAutoPlay: () => void;
+  onChangeAutoPlaySpeed: (speed: AutoPlaySpeed) => void;
+  onToggleAutoPlayRelics: () => void;
 }
 
 export const GameHud: React.FC<GameHudProps> = ({
   state,
   hoverTarget,
+  headingDeg,
   settings,
   activeHint,
   dangerInfo,
@@ -63,6 +81,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onRequestHint,
   onDismissHint,
   onToggleFlashlight,
+  onOpenChapterSelect,
   onOpenNotebook,
   onPause,
   onSelectItem,
@@ -74,16 +93,31 @@ export const GameHud: React.FC<GameHudProps> = ({
   onInteractCenter,
   onInspectCenter,
   isInspecting,
+  autoPlayEnabled,
+  autoPlaySpeed,
+  autoPlayCollectRelics,
+  autoPlayStepKey,
+  onToggleAutoPlay,
+  onChangeAutoPlaySpeed,
+  onToggleAutoPlayRelics,
 }) => {
+  const { t, levelText, roomText, itemText, campaignItemText, objectiveText, localizeText } =
+    useI18n();
   const [combineMode, setCombineMode] = useState(false);
   const [objectiveCollapsedMobile, setObjectiveCollapsedMobile] = useState(false);
   const isMobileMode = useIsMobileControlMode();
   const roomSpec = CAMPAIGN_ROOMS[state.currentRoom];
   const levelMeta = getLevelMeta(roomSpec.levelId);
-  const objective = getCurrentObjective(state);
+  const locLevel = levelText(roomSpec.levelId);
+  const locRoom = roomText(state.currentRoom);
+  const objective = objectiveText(state);
   const hasFlashlight = state.inventory.includes('flashlight');
   const totalCluesFound = state.discoveredClues.length + state.campaignClues.length;
   const totalItems = state.inventory.length + state.campaignItems.length;
+  const chapterProgressPct = Math.min(
+    100,
+    Math.round((roomSpec.indexInLevel / Math.max(1, levelMeta.roomIds.length)) * 100),
+  );
 
   if (isInspecting) return null;
 
@@ -115,219 +149,417 @@ export const GameHud: React.FC<GameHudProps> = ({
   };
 
   const selectedDescription = state.selectedItem
-    ? {
-        name: ITEM_META[state.selectedItem].name,
-        description: ITEM_META[state.selectedItem].description,
-      }
+    ? itemText(state.selectedItem)
     : state.selectedCampaignItem && CAMPAIGN_ITEMS_META[state.selectedCampaignItem]
-      ? {
-          name: CAMPAIGN_ITEMS_META[state.selectedCampaignItem].name,
-          description: CAMPAIGN_ITEMS_META[state.selectedCampaignItem].description,
-        }
+      ? campaignItemText(state.selectedCampaignItem)
       : null;
 
   return (
     <div className="fixed inset-0 z-10 pointer-events-none select-none">
+      {/* Subtle Atmospheric Edge Framing Vignette (keeps >90% central playfield completely clear) */}
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 pointer-events-none"
+        style={{
+          boxShadow: 'inset 0 0 70px rgba(4, 6, 5, 0.42)',
+        }}
+      />
+
       {/* Peripheral Exposure Vignette when caught by patrol or watchtower spotlight */}
       {dangerInfo.inDanger && (
         <div
           className="fixed inset-0 pointer-events-none transition-opacity duration-150"
           style={{
-            boxShadow: `inset 0 0 ${Math.round(90 + dangerInfo.ratio * 110)}px rgba(176, 48, 34, ${0.35 + dangerInfo.ratio * 0.45})`,
+            boxShadow: `inset 0 0 ${Math.round(95 + dangerInfo.ratio * 120)}px rgba(182, 46, 32, ${0.38 + dangerInfo.ratio * 0.46})`,
           }}
         />
       )}
 
-      {/* TOP-LEFT COMPACT CHAPTER, ROOM & COLLAPSIBLE MOBILE OBJECTIVE CLUSTER */}
-      <div className="fixed top-3 left-3 sm:top-4 sm:left-5 flex flex-col gap-0.5 sm:gap-1 max-w-[calc(100vw-214px)] sm:max-w-lg bg-[#121614]/90 border border-[#3a3f3b] px-2.5 py-2 sm:px-4 sm:py-2.5 pointer-events-auto">
-        <button
-          type="button"
-          tabIndex={-1}
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.currentTarget.blur();
-            setObjectiveCollapsedMobile((v) => !v);
-          }}
-          aria-label="展開或收合目標提示"
-          className="flex items-center justify-between gap-1.5 sm:gap-2 text-[11px] sm:text-xs text-[#aba69a] min-w-0 text-left cursor-pointer sm:cursor-default"
-        >
-          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-            <span className="font-mono-tabular text-[#d6a265] shrink-0">
-              {levelMeta.shortName} {String(roomSpec.indexInLevel).padStart(2, '0')}/
-              {String(levelMeta.roomIds.length).padStart(2, '0')}
-            </span>
-            <span aria-hidden="true" className="hidden sm:inline">·</span>
-            <span className="font-display-serif text-xs sm:text-sm font-semibold text-[#ebe5d8] tracking-wider truncate">
-              {roomSpec.name}
-            </span>
-            {roomSpec.isBranch && (
-              <span className="hidden sm:inline text-[10px] text-[#ddb269] border border-[#6e5a36] px-1 py-0 shrink-0">
-                支線
-              </span>
-            )}
-            <span aria-hidden="true" className="hidden sm:inline">·</span>
-            <span className="font-mono-tabular text-[#b2ada0] hidden sm:inline shrink-0">
-              {formatTime(state.elapsedSeconds)}
-            </span>
-            <span aria-hidden="true" className="hidden md:inline">·</span>
-            <span className="font-mono-tabular text-[#d9bc7e] hidden md:inline shrink-0">
-              收集 {state.collectibles.length}/6
-            </span>
-          </div>
-          <span className="sm:hidden text-[#a5a094] shrink-0">
-            <ChevronIcon up={!objectiveCollapsedMobile} />
-          </span>
-        </button>
-        <div
-          className={`text-[11px] sm:text-xs text-[#d6d0c2] leading-snug line-clamp-2 sm:line-clamp-none ${
-            objectiveCollapsedMobile ? 'hidden sm:block' : 'block'
-          }`}
-        >
-          {objective}
-        </div>
-      </div>
+      {/* TOP-CENTER ENGRAVED BRASS COMPASS BEARING STRIP (desktop clear slot) */}
+      <CompassTape bearingDeg={headingDeg} />
 
-      {/* TOP-RIGHT UTILITY CONTROLS (Touch-friendly >=44px on mobile) */}
-      <div className="fixed top-3 right-3 sm:top-4 sm:right-5 flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
-        {hasFlashlight && (
+      {/* TOP-LEFT COMPACT ARCHIVAL FIELD DOSSIER PLATE */}
+      <div className="fixed top-3 left-3 sm:top-4 sm:left-5 flex flex-col items-start gap-2 pointer-events-none">
+        <div className="relative flex flex-col gap-1.5 max-w-[calc(100vw-220px)] sm:max-w-[540px] archival-plate px-3 py-2.5 sm:px-4 sm:py-3 pointer-events-auto">
+          <CornerBrackets size={8} color="#b89254" inset={2} />
+
           <button
             type="button"
             tabIndex={-1}
-            aria-label="切換手電筒"
-            title="手電筒 [F]"
+            aria-expanded={!objectiveCollapsedMobile}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.currentTarget.blur();
-              onToggleFlashlight();
+              setObjectiveCollapsedMobile((v) => !v);
             }}
-            className={`min-w-[44px] min-h-[44px] sm:min-w-[40px] sm:min-h-[40px] sm:w-10 sm:h-10 flex items-center justify-center border transition-colors cursor-pointer ${
-              state.flashlightOn
-                ? 'bg-[#6e532b] border-[#cfa862] text-[#f7ebd0]'
-                : 'bg-[#141816]/92 border-[#3c413d] text-[#cac5b8] hover:bg-[#222825]'
+            aria-label={t('hud.toggleObjectiveAria')}
+            className="flex items-center justify-between gap-2 text-[11px] sm:text-xs text-[#aba69a] min-w-0 text-left cursor-pointer sm:cursor-default"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-2 min-w-0 overflow-hidden">
+              <span className="font-mono-tabular text-[10px] sm:text-[11px] text-[#e0b269] shrink-0 whitespace-nowrap tracking-wide">
+                {locLevel.shortName} {String(roomSpec.indexInLevel).padStart(2, '0')}/
+                {String(levelMeta.roomIds.length).padStart(2, '0')}
+              </span>
+              <span aria-hidden="true" className="hidden sm:inline text-[#6e644f]">·</span>
+              <span className="font-display-serif text-[13px] sm:text-[15px] font-semibold text-[#f4eee0] whitespace-nowrap truncate">
+                {locRoom.name}
+              </span>
+              {roomSpec.isBranch && (
+                <>
+                  <span aria-hidden="true" className="hidden sm:inline text-[#6e644f]">·</span>
+                  <span className="hidden sm:inline text-[11px] text-[#dfb56a] shrink-0 whitespace-nowrap">
+                    {t('hud.branchTag')}
+                  </span>
+                </>
+              )}
+              <span aria-hidden="true" className="hidden sm:inline text-[#6e644f]">·</span>
+              <span className="font-mono-tabular text-[11px] text-[#b9b3a4] hidden sm:inline shrink-0 whitespace-nowrap">
+                {formatTime(state.elapsedSeconds)}
+              </span>
+              <span aria-hidden="true" className="hidden md:inline text-[#6e644f]">·</span>
+              <span className="hidden md:inline-flex items-center gap-1.5 font-mono-tabular text-[11px] text-[#e2c27e] shrink-0 whitespace-nowrap">
+                <RelicSocketStrip foundCount={state.collectibles.length} />
+                <span>{t('hud.collectiblesCount', { count: state.collectibles.length })}</span>
+              </span>
+            </div>
+            <span className="sm:hidden text-[#b5a98d] shrink-0">
+              <ChevronIcon up={!objectiveCollapsedMobile} />
+            </span>
+          </button>
+
+          {/* Subtle Engraved Chapter Traversal Hairline Bar */}
+          <div
+            aria-hidden="true"
+            className="w-full h-[2px] bg-[#242a27] overflow-hidden"
+          >
+            <div
+              className="h-full bg-gradient-to-r from-[#8f6635] via-[#cfa053] to-[#f0ce84] transition-transform duration-300 origin-left"
+              style={{ transform: `scaleX(${chapterProgressPct / 100})` }}
+            />
+          </div>
+
+          <div
+            className={`flex items-start gap-1.5 text-[11px] sm:text-xs text-[#dcd6c8] leading-snug ${
+              objectiveCollapsedMobile ? 'hidden sm:flex' : ''
             }`}
           >
-            <FlashlightIcon />
-          </button>
+            <CompassNeedleIcon className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+            <span className="line-clamp-2 sm:line-clamp-none">{objective}</span>
+          </div>
+        </div>
+
+        {autoPlayEnabled && (
+          <div
+            data-testid="hud-autoplay-banner"
+            onPointerDown={(e) => e.stopPropagation()}
+            className="relative max-w-[calc(100vw-24px)] sm:max-w-[490px] bg-gradient-to-b from-[#17261e]/96 to-[#101b15]/97 border border-[#5e9273] shadow-[inset_0_1px_0_rgba(176,236,196,0.16),0_12px_28px_rgba(0,0,0,0.58)] px-3 py-2 sm:px-3.5 sm:py-2.5 text-xs text-[#e4f2e8] pointer-events-auto flex flex-col gap-2"
+          >
+            <CornerBrackets size={7} color="#7dc498" inset={2} />
+            <div className="flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <EscapementIcon className="w-4 h-4 text-[#84d1a0] animate-archival-spin shrink-0" />
+                <span className="font-semibold text-[#d7efe0] tracking-kicker shrink-0">
+                  {t('autoplay.bannerTitle')}
+                </span>
+                {autoPlayStepKey && (
+                  <>
+                    <span aria-hidden="true" className="text-[#698e77]">·</span>
+                    <span className="text-[11px] text-[#c2dbc9] truncate">
+                      {t(autoPlayStepKey as UiKey)}
+                    </span>
+                  </>
+                )}
+              </div>
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="autoplay-stop-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onToggleAutoPlay();
+                }}
+                className="px-2.5 py-1 min-h-[44px] sm:min-h-[26px] bg-[#45241e] hover:bg-[#5c3027] border border-[#b46858] text-[11px] text-[#f8e4df] cursor-pointer shrink-0 whitespace-nowrap transition-colors"
+              >
+                {t('autoplay.stopBtn')}
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[#294334]">
+              <div
+                className="inline-flex items-center border border-[#3a5244] divide-x divide-[#32463a]"
+                role="group"
+                aria-label={t('autoplay.speedAria')}
+              >
+                {([1, 2, 4] as const).map((spd) => (
+                  <button
+                    key={spd}
+                    type="button"
+                    tabIndex={-1}
+                    data-testid={`autoplay-speed-${spd}`}
+                    aria-pressed={autoPlaySpeed === spd}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onChangeAutoPlaySpeed(spd);
+                    }}
+                    className={`min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[26px] px-2 font-mono-tabular text-[11px] cursor-pointer transition-colors ${
+                      autoPlaySpeed === spd
+                        ? 'bg-[#2c563e] text-[#f4fcf6]'
+                        : 'bg-[#121c16] text-[#9fb8a8] hover:bg-[#1d2e24]'
+                    }`}
+                  >
+                    {spd}x
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="autoplay-route-toggle"
+                aria-label={t('autoplay.routeAria')}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onToggleAutoPlayRelics();
+                }}
+                className="min-h-[44px] sm:min-h-[26px] px-2.5 bg-[#192b21] hover:bg-[#233c2e] border border-[#4d755e] text-[11px] text-[#d8eee0] cursor-pointer transition-colors whitespace-nowrap"
+              >
+                {autoPlayCollectRelics ? t('autoplay.routeRelics') : t('autoplay.routeMainline')}
+              </button>
+            </div>
+          </div>
         )}
 
-        <button
-          type="button"
-          tabIndex={-1}
-          data-testid="hud-hint-btn"
-          aria-label="查看漸進提示"
-          title="分級提示 [I]（不自動跳過解謎）"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onRequestHint();
-          }}
-          className={`min-w-[44px] min-h-[44px] sm:min-w-[40px] sm:min-h-[40px] sm:h-10 px-2 sm:px-2.5 flex items-center justify-center gap-1 border text-xs transition-colors cursor-pointer ${
-            activeHint
-              ? 'bg-[#4f3d28] border-[#d4a65e] text-[#faf0d8]'
-              : 'bg-[#141816]/92 hover:bg-[#222825] border-[#3c413d] text-[#d6d1c4]'
-          }`}
-        >
-          <HintIcon />
-          <span className="hidden md:inline">提示</span>
-        </button>
-
-        <button
-          type="button"
-          tabIndex={-1}
-          data-testid="hud-notebook-btn"
-          aria-label="開啟戰役地圖與線索筆記"
-          title="戰役地圖、線索與收集品 [J]"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onOpenNotebook('map');
-          }}
-          className="min-h-[44px] sm:min-h-[40px] sm:h-10 px-2.5 sm:px-3 flex items-center gap-1 sm:gap-1.5 bg-[#141816]/92 hover:bg-[#222825] border border-[#3c413d] text-[#d6d1c4] text-xs cursor-pointer transition-colors whitespace-nowrap"
-        >
-          <JournalIcon />
-          <span className="hidden sm:inline">地圖與筆記</span>
-          <span className="font-mono-tabular text-[#d4ad69]">{totalCluesFound}</span>
-        </button>
-
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-label={settings.bgmEnabled ? '關閉配樂' : '開啟配樂'}
-          title={settings.bgmEnabled ? '配樂：開啟（點擊靜音）' : '配樂：靜音（點擊開啟）'}
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onToggleBgm();
-          }}
-          className={`hidden sm:flex w-10 h-10 items-center justify-center border cursor-pointer transition-colors ${
-            settings.bgmEnabled
-              ? 'bg-[#141816]/92 hover:bg-[#222825] border-[#3c413d] text-[#d2cdc0]'
-              : 'bg-[#141816]/92 hover:bg-[#222825] border-[#343835] text-[#837e72]'
-          }`}
-        >
-          <MusicIcon muted={!settings.bgmEnabled} />
-        </button>
-
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-label={settings.sfxEnabled ? '關閉音效' : '開啟音效'}
-          title={settings.sfxEnabled ? '音效：開啟 [M]' : '音效：靜音 [M]'}
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onToggleSfx();
-          }}
-          className={`hidden sm:flex w-10 h-10 items-center justify-center border cursor-pointer transition-colors ${
-            settings.sfxEnabled
-              ? 'bg-[#141816]/92 hover:bg-[#222825] border-[#3c413d] text-[#d2cdc0]'
-              : 'bg-[#141816]/92 hover:bg-[#222825] border-[#343835] text-[#837e72]'
-          }`}
-        >
-          <SoundIcon muted={!settings.sfxEnabled} />
-        </button>
-
-        <button
-          type="button"
-          tabIndex={-1}
-          data-testid="hud-pause-btn"
-          aria-label="暫停與設定"
-          title="暫停與設定 [P]"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onPause();
-          }}
-          className="min-w-[44px] min-h-[44px] sm:min-w-[40px] sm:min-h-[40px] sm:w-10 sm:h-10 flex items-center justify-center bg-[#141816]/92 hover:bg-[#222825] border border-[#3c413d] text-[#d2cdc0] cursor-pointer transition-colors"
-        >
-          <PauseIcon />
-        </button>
+        {isMobileMode && state.lastMessage && (
+          <div
+            data-testid="hud-narrative-toast"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            className="w-[min(460px,calc(100vw-24px))] px-3 py-1.5 archival-plate text-xs prose-archival text-[#ece5d5] text-center"
+          >
+            {localizeText(state.lastMessage)}
+          </div>
+        )}
       </div>
 
-      {/* PROGRESSIVE 3-TIER HINT BANNER (Never auto-solves puzzles) */}
+      {/* TOP-RIGHT MACHINED UTILITY INSTRUMENT RAIL */}
+      <div className="fixed top-3 right-3 sm:top-4 sm:right-5 flex items-center gap-1.5 pointer-events-auto">
+        <div className="relative flex items-center archival-plate divide-x divide-[#323834]">
+          {hasFlashlight && (
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-pressed={state.flashlightOn}
+              aria-label={t('hud.flashlightAria')}
+              title={t('hud.flashlightTitle')}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleFlashlight();
+              }}
+              className={`relative min-w-[44px] min-h-[44px] sm:min-w-[42px] sm:min-h-[42px] px-2 flex items-center justify-center transition-colors cursor-pointer ${
+                state.flashlightOn
+                  ? 'bg-[#5c4524] text-[#faefd4]'
+                  : 'text-[#cac5b8] hover:bg-[#222825] hover:text-[#f2ece0]'
+              }`}
+            >
+              <FlashlightIcon />
+              <span className="hidden lg:inline font-mono-tabular text-[9px] text-[#a59d8b] absolute bottom-0.5 right-1 leading-none">
+                F
+              </span>
+              {state.flashlightOn && (
+                <span aria-hidden="true" className="absolute inset-x-1.5 bottom-0 h-[2px] bg-[#e5bc68]" />
+              )}
+            </button>
+          )}
+
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="hud-autoplay-btn"
+            aria-pressed={autoPlayEnabled}
+            aria-label={t('hud.autoPlayAria')}
+            title={t('hud.autoPlayTitle')}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onToggleAutoPlay();
+            }}
+            className={`relative min-w-[44px] min-h-[44px] sm:min-w-[42px] sm:min-h-[42px] px-2.5 2xl:px-3 flex items-center justify-center gap-1.5 text-xs transition-colors cursor-pointer whitespace-nowrap ${
+              autoPlayEnabled
+                ? 'bg-[#203c2c] text-[#eef9f1]'
+                : 'text-[#d8d3c5] hover:bg-[#222825] hover:text-[#f4eee0]'
+            }`}
+          >
+            <AutoPlayIcon active={autoPlayEnabled} className="w-4 h-4 text-[#8ad0a2]" />
+            <span className="hidden md:inline">
+              {autoPlayEnabled ? t('hud.autoPlayActive') : t('hud.autoPlayBtn')}
+            </span>
+            {autoPlayEnabled && (
+              <span aria-hidden="true" className="absolute inset-x-1.5 bottom-0 h-[2px] bg-[#79c996]" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="hud-hint-btn"
+            aria-label={t('hud.hintAria')}
+            title={t('hud.hintTitle')}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onRequestHint();
+            }}
+            className={`relative min-w-[44px] min-h-[44px] sm:min-w-[42px] sm:min-h-[42px] px-2.5 2xl:px-3 flex items-center justify-center gap-1.5 text-xs transition-colors cursor-pointer whitespace-nowrap ${
+              activeHint
+                ? 'bg-[#543f23] text-[#fbf1d9]'
+                : 'text-[#d8d3c5] hover:bg-[#222825] hover:text-[#f4eee0]'
+            }`}
+          >
+            <HintIcon className="w-4 h-4 text-[#dfb466]" />
+            <span className="hidden md:inline">{t('hud.hintBtn')}</span>
+            {activeHint && (
+              <span aria-hidden="true" className="absolute inset-x-1.5 bottom-0 h-[2px] bg-[#e2b561]" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="hud-chapters-btn"
+            aria-label={t('hud.chapterSelectAria')}
+            title={t('hud.chapterSelectTitle')}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenChapterSelect(roomSpec.levelId);
+            }}
+            className="relative min-w-[44px] min-h-[44px] sm:min-w-[42px] sm:min-h-[42px] px-2.5 2xl:px-3 flex items-center justify-center gap-1.5 hover:bg-[#222825] text-[#e0dad0] text-xs cursor-pointer transition-colors whitespace-nowrap"
+          >
+            <ChaptersIcon className="w-4 h-4 text-[#dfb466]" />
+            <span className="hidden lg:inline">{t('title.chapterSelectBtn')}</span>
+          </button>
+
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="hud-notebook-btn"
+            aria-label={t('hud.notebookAria')}
+            title={t('hud.notebookTitle')}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenNotebook('map');
+            }}
+            className="relative min-h-[44px] sm:min-h-[42px] px-2.5 2xl:px-3.5 flex items-center gap-1.5 hover:bg-[#222825] text-[#e0dad0] text-xs cursor-pointer transition-colors whitespace-nowrap"
+          >
+            <JournalIcon />
+            <span className="hidden sm:inline">{t('hud.notebookBtn')}</span>
+            <span className="font-mono-tabular text-[11px] text-[#e4bc70] bg-[#0e1210] border border-[#4c422f] px-1.5 py-0.5 leading-none">
+              {totalCluesFound}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-pressed={settings.bgmEnabled}
+            aria-label={settings.bgmEnabled ? t('title.bgmDisableAria') : t('title.bgmEnableAria')}
+            title={settings.bgmEnabled ? t('hud.bgmOnTitle') : t('hud.bgmOffTitle')}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onToggleBgm();
+            }}
+            className={`relative hidden sm:flex w-[42px] h-[42px] items-center justify-center cursor-pointer transition-colors hover:bg-[#222825] ${
+              settings.bgmEnabled ? 'text-[#dbd5c8]' : 'text-[#7e7a6f]'
+            }`}
+          >
+            <MusicIcon muted={!settings.bgmEnabled} />
+            {settings.bgmEnabled && (
+              <span aria-hidden="true" className="absolute inset-x-2.5 bottom-0 h-[2px] bg-[#b5904f]/80" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-pressed={settings.sfxEnabled}
+            aria-label={settings.sfxEnabled ? t('title.sfxDisableAria') : t('title.sfxEnableAria')}
+            title={settings.sfxEnabled ? t('hud.sfxOnTitle') : t('hud.sfxOffTitle')}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onToggleSfx();
+            }}
+            className={`relative hidden sm:flex w-[42px] h-[42px] items-center justify-center cursor-pointer transition-colors hover:bg-[#222825] ${
+              settings.sfxEnabled ? 'text-[#dbd5c8]' : 'text-[#7e7a6f]'
+            }`}
+          >
+            <SoundIcon muted={!settings.sfxEnabled} />
+            {settings.sfxEnabled && (
+              <span aria-hidden="true" className="absolute inset-x-2.5 bottom-0 h-[2px] bg-[#b5904f]/80" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="hud-pause-btn"
+            aria-label={t('hud.pauseAria')}
+            title={t('hud.pauseTitle')}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onPause();
+            }}
+            className="min-w-[44px] min-h-[44px] sm:min-w-[42px] sm:min-h-[42px] flex items-center justify-center hover:bg-[#222825] text-[#e0dad0] cursor-pointer transition-colors"
+          >
+            <PauseIcon />
+          </button>
+        </div>
+      </div>
+
+      {/* PROGRESSIVE 3-TIER HINT ARCHIVAL TELEGRAM SLIP */}
       {activeHint && (
         <div
           data-testid="hud-hint-banner"
+          role="status"
+          aria-live="polite"
           onPointerDown={(e) => e.stopPropagation()}
-          className="fixed top-[72px] sm:top-[76px] right-3 sm:right-5 w-[min(360px,calc(100vw-24px))] bg-[#171b18]/96 border border-[#8a7043] p-3 text-[#ece5d5] shadow-xl pointer-events-auto z-20"
+          className="fixed top-[72px] sm:top-[74px] right-3 sm:right-5 w-[min(370px,calc(100vw-24px))] archival-plate-brass p-3.5 text-[#f0e9da] pointer-events-auto z-20"
         >
+          <CornerBrackets size={8} color="#d6ad63" inset={2} />
           <div className="flex items-center justify-between gap-2 text-[11px]">
-            <span className="font-mono-tabular text-[#e0b86c] tracking-wider">
-              {activeHint.tierLabel}（{activeHint.tier}/3）
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="font-mono-tabular text-[#e5be72] tracking-kicker">
+                {activeHint.tierLabel} ({activeHint.tier}/3)
+              </span>
+              <span aria-hidden="true" className="inline-flex items-center gap-1">
+                {[1, 2, 3].map((step) => (
+                  <span
+                    key={step}
+                    className={`w-2.5 h-[3px] ${
+                      step <= activeHint.tier ? 'bg-[#e5be72]' : 'bg-[#3c382c]'
+                    }`}
+                  />
+                ))}
+              </span>
+            </div>
             <button
               type="button"
               onClick={onDismissHint}
-              className="px-2 py-0.5 text-[#aba69a] hover:text-[#f0e9d8] cursor-pointer"
+              className="min-h-[44px] sm:min-h-[28px] px-2.5 py-0.5 text-[#b5afa0] hover:text-[#f5efe0] cursor-pointer"
             >
-              收起
+              {t('hud.hintDismiss')}
             </button>
           </div>
-          <p className="mt-1.5 text-xs text-[#dbd5c7] leading-relaxed">{activeHint.text}</p>
-          <div className="mt-2.5 flex items-center justify-between gap-2 pt-2 border-t border-[#303632]">
+          <p className="mt-2 text-xs text-[#e2dcd0] prose-archival">{activeHint.text}</p>
+          <div className="mt-2.5 flex items-center justify-between gap-2 pt-2 border-t border-[#423a29]">
             {activeHint.targetLabel ? (
-              <span className="text-[11px] text-[#b8aa8c] truncate">
-                關注：{activeHint.targetLabel}
+              <span className="text-[11px] text-[#c7b690] truncate">
+                {t('hud.hintFocus', { target: activeHint.targetLabel })}
               </span>
             ) : (
               <span />
@@ -337,51 +569,70 @@ export const GameHud: React.FC<GameHudProps> = ({
                 type="button"
                 data-testid="hud-hint-next-btn"
                 onClick={onRequestHint}
-                className="px-2.5 py-1 min-h-[32px] bg-[#4a3924] hover:bg-[#5e492e] border border-[#b58c49] text-[11px] text-[#f7ebd0] cursor-pointer shrink-0"
+                className="px-3 py-1 min-h-[44px] sm:min-h-[32px] archival-btn-brass text-[11px] text-[#fbf2dc] cursor-pointer shrink-0"
               >
-                更明確提示（{activeHint.tier + 1}/3）
+                {t('hud.hintNext', { tier: activeHint.tier + 1 })}
               </button>
             )}
           </div>
         </div>
       )}
 
-      {/* EXACT SCREEN-CENTER CROSSHAIR + CONTEXTUAL INTERACTION LABEL */}
+      {/* EXACT SCREEN-CENTER PRECISION OPTICAL RETICLE + BRASS NAMEPLATE */}
       <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none flex flex-col items-center">
-        <svg viewBox="0 0 24 24" className="w-5 h-5" aria-hidden="true">
-          <circle
-            cx="12"
-            cy="12"
-            r={hoverTarget ? '4.2' : '2.2'}
-            fill="none"
-            stroke={hoverTarget ? '#e3b86d' : 'rgba(220,218,210,0.65)'}
-            strokeWidth="1.6"
-          />
-          <circle
-            cx="12"
-            cy="12"
-            r="1"
-            fill={hoverTarget ? '#e3b86d' : 'rgba(220,218,210,0.85)'}
-          />
+        <svg
+          viewBox="0 0 32 32"
+          className={`transition-transform duration-150 ${
+            hoverTarget ? 'w-8 h-8 scale-100' : 'w-6 h-6 scale-95'
+          }`}
+          aria-hidden="true"
+        >
+          {hoverTarget ? (
+            <>
+              {/* Expanded Brass Targeting Aperture Brackets */}
+              <path d="M5 11 V5 H11" fill="none" stroke="#eac174" strokeWidth="1.4" />
+              <path d="M21 5 H27 V11" fill="none" stroke="#eac174" strokeWidth="1.4" />
+              <path d="M5 21 V27 H11" fill="none" stroke="#eac174" strokeWidth="1.4" />
+              <path d="M21 27 H27 V21" fill="none" stroke="#eac174" strokeWidth="1.4" />
+              <polygon
+                points="16,12.2 19.8,16 16,19.8 12.2,16"
+                fill="rgba(234, 193, 116, 0.16)"
+                stroke="#f2d28e"
+                strokeWidth="1.25"
+              />
+              <circle cx="16" cy="16" r="1.2" fill="#fff2cc" />
+            </>
+          ) : (
+            <>
+              {/* Calm Minimal 4-Tick Optical Sight */}
+              <line x1="16" y1="7.5" x2="16" y2="11" stroke="rgba(232,226,212,0.58)" strokeWidth="1.15" />
+              <line x1="16" y1="21" x2="16" y2="24.5" stroke="rgba(232,226,212,0.58)" strokeWidth="1.15" />
+              <line x1="7.5" y1="16" x2="11" y2="16" stroke="rgba(232,226,212,0.58)" strokeWidth="1.15" />
+              <line x1="21" y1="16" x2="24.5" y2="16" stroke="rgba(232,226,212,0.58)" strokeWidth="1.15" />
+              <circle cx="16" cy="16" r="1.35" fill="rgba(240,234,218,0.88)" />
+            </>
+          )}
         </svg>
+
         {hoverTarget && !state.activeModal && (
-          <div className="mt-3 flex flex-col items-center gap-1">
-            <div className="px-2.5 sm:px-3 py-1 bg-[#111513]/92 border border-[#735c3c] text-[11px] sm:text-xs text-[#ece5d5] whitespace-nowrap shadow-md">
-              <span className="font-mono-tabular text-[#d9ad64] mr-1.5">
+          <div className="mt-3 flex flex-col items-center gap-1.5">
+            <div className="relative px-3.5 py-1.5 archival-plate-brass text-[11px] sm:text-xs text-[#f4eee0] whitespace-nowrap flex items-center gap-2">
+              <CornerBrackets size={6} color="#e2b96c" inset={2} />
+              <span className="font-mono-tabular text-[11px] text-[#e6bd70] bg-[#101311] border border-[#6c5937] px-1.5 py-0.5 leading-none">
                 {hoverTarget.kind === 'inspect'
                   ? isMobileMode
-                    ? '[點擊檢視] '
-                    : '[點擊 / E] 檢視 '
+                    ? t('hud.crosshairInspectMobile')
+                    : t('hud.crosshairInspectDesktop')
                   : isMobileMode
-                    ? '[點擊] '
-                    : '[點擊 / E] '}
+                    ? t('hud.crosshairInteractMobile')
+                    : t('hud.crosshairInteractDesktop')}
               </span>
-              <span>{hoverTarget.label}</span>
+              <span className="font-medium tracking-wide">{localizeText(hoverTarget.label)}</span>
             </div>
             {hoverTarget.kind === 'dual' && !isMobileMode && (
-              <div className="px-2 py-0.5 bg-[#121614]/88 border border-[#444a45] text-[10px] text-[#c7c2b4] whitespace-nowrap">
-                <span className="font-mono-tabular text-[#d4ae6a] mr-1">[V]</span>
-                <span>近距查看細節</span>
+              <div className="px-2.5 py-0.5 archival-plate text-[10px] text-[#cfc9ba] whitespace-nowrap flex items-center gap-1.5">
+                <span className="font-mono-tabular text-[#dfc07a]">[V]</span>
+                <span>{t('hud.crosshairDualDetail')}</span>
               </div>
             )}
           </div>
@@ -390,14 +641,24 @@ export const GameHud: React.FC<GameHudProps> = ({
 
       {/* DANGER / CLOSET HIDING BANNER */}
       {(dangerInfo.inDanger && dangerInfo.label) || state.isHidingInCloset ? (
-        <div className="fixed top-[106px] sm:top-20 left-1/2 -translate-x-1/2 w-[min(420px,calc(100vw-24px))] flex justify-center pointer-events-auto">
+        <div
+          className={`fixed left-1/2 -translate-x-1/2 w-[min(430px,calc(100vw-24px))] flex justify-center pointer-events-auto ${
+            autoPlayEnabled ? 'top-[184px] sm:top-20' : 'top-[104px] sm:top-20'
+          }`}
+        >
           {dangerInfo.inDanger && dangerInfo.label ? (
-            <div className="px-3.5 py-2 bg-[#471813]/95 border border-[#b84435] text-xs text-[#f8dcd8] tracking-wide text-center">
-              {dangerInfo.label}
+            <div
+              role="alert"
+              aria-live="assertive"
+              className="relative px-4 py-2 bg-gradient-to-b from-[#541b15]/96 to-[#3b120e]/97 border border-[#cf5242] shadow-[0_10px_28px_rgba(0,0,0,0.65)] text-xs text-[#fbe2de] tracking-wide text-center"
+            >
+              <CornerBrackets size={7} color="#f08373" inset={2} />
+              {localizeText(dangerInfo.label)}
             </div>
           ) : (
-            <div className="flex items-center gap-3 px-3.5 py-2 bg-[#161c19]/94 border border-[#526158] text-xs text-[#d6dfd8]">
-              <span>正躲藏於木壁櫥內（巡邏光束無法察覺）</span>
+            <div className="relative flex items-center gap-3 px-4 py-2 archival-plate text-xs text-[#dde6df]">
+              <CornerBrackets size={7} color="#8ba897" inset={2} />
+              <span>{t('hud.hidingCloset')}</span>
               <button
                 type="button"
                 onPointerDown={(e) => e.stopPropagation()}
@@ -405,27 +666,29 @@ export const GameHud: React.FC<GameHudProps> = ({
                   e.currentTarget.blur();
                   onLeaveCloset();
                 }}
-                className="px-2.5 py-1.5 min-h-[36px] bg-[#34403a] hover:bg-[#42524a] text-[#e8ece9] cursor-pointer shrink-0"
+                className="px-3 py-1.5 min-h-[44px] sm:min-h-[34px] archival-btn text-[#edf2ef] cursor-pointer shrink-0"
               >
-                走出壁櫥
+                {t('hud.leaveCloset')}
               </button>
             </div>
           )}
         </div>
       ) : null}
 
-      {/* NARRATIVE FEEDBACK LINE */}
-      {state.lastMessage && (
+      {/* NARRATIVE FEEDBACK CAPTION WITH BRASS FINIALS (Desktop floating above dock) */}
+      {!isMobileMode && state.lastMessage && (
         <div
-          className={`fixed left-1/2 -translate-x-1/2 transition-all duration-200 px-3 sm:px-4 py-1.5 bg-[#121614]/92 border border-[#3a3f3b] text-[11px] sm:text-xs text-[#e5dfd0] text-center ${
-            isMobileMode
-              ? 'top-[106px] w-[min(460px,calc(100vw-24px))]'
-              : dockCollapsed
-                ? 'bottom-12 max-w-2xl'
-                : 'bottom-[120px] max-w-2xl'
+          data-testid="hud-narrative-toast"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          className={`fixed left-1/2 -translate-x-1/2 transition-all duration-200 px-4 sm:px-5 py-2 archival-plate text-xs sm:text-[13px] prose-archival text-[#efe9da] text-center flex items-center gap-3 ${
+            dockCollapsed ? 'bottom-12 max-w-2xl' : 'bottom-[128px] max-w-2xl'
           }`}
         >
-          {state.lastMessage}
+          <span aria-hidden="true" className="text-[#b89254] text-[10px] shrink-0">◇</span>
+          <span>{localizeText(state.lastMessage)}</span>
+          <span aria-hidden="true" className="text-[#b89254] text-[10px] shrink-0">◇</span>
         </div>
       )}
 
@@ -444,52 +707,64 @@ export const GameHud: React.FC<GameHudProps> = ({
         />
       )}
 
-      {/* COLLAPSIBLE BOTTOM CONTROL & INVENTORY DOCK */}
+      {/* COLLAPSIBLE BOTTOM EQUIPMENT TRAY & SECTOR SWITCHBOARD DOCK */}
       <div
         onPointerDown={(e) => e.stopPropagation()}
-        className={`fixed left-1/2 -translate-x-1/2 bottom-0 w-[min(980px,100vw)] sm:w-[min(980px,96vw)] transition-transform duration-200 pointer-events-auto ${
+        className={`fixed left-1/2 -translate-x-1/2 bottom-0 w-[min(1120px,100vw)] sm:w-[min(1120px,96vw)] transition-transform duration-200 pointer-events-auto ${
           dockCollapsed ? 'translate-y-[calc(100%-30px)] sm:translate-y-[calc(100%-30px)]' : 'translate-y-0'
         }`}
       >
-        {/* Collapse / Expand Toggle Tab */}
+        {/* Machined Brass Drawer Latch Tab */}
         <div className="flex justify-center">
           <button
             type="button"
             tabIndex={-1}
+            aria-expanded={!dockCollapsed}
             onClick={(e) => {
               e.currentTarget.blur();
               onToggleDock();
             }}
-            className="px-3.5 sm:px-4 h-[30px] flex items-center gap-1.5 bg-[#151917]/95 hover:bg-[#202623] border border-b-0 border-[#424743] text-[11px] text-[#c2bdb0] cursor-pointer"
+            className="px-4 h-[30px] flex items-center gap-2 bg-gradient-to-b from-[#202623]/96 to-[#141917]/97 hover:from-[#29312d] hover:to-[#1b211e] border border-b-0 border-[#585445] shadow-[inset_0_1px_0_rgba(235,216,178,0.16)] text-[11px] text-[#d2cbbd] cursor-pointer transition-colors"
           >
+            <span aria-hidden="true" className="flex gap-0.5 opacity-60">
+              <span className="w-[1px] h-2.5 bg-[#b89254]" />
+              <span className="w-[1px] h-2.5 bg-[#b89254]" />
+            </span>
             <ChevronIcon up={dockCollapsed} />
             <span className="hidden sm:inline">
-              {dockCollapsed ? '展開道具與章節欄 [H]' : '收合介面 [H]'}
+              {dockCollapsed ? t('hud.dockExpandDesktop') : t('hud.dockCollapseDesktop')}
             </span>
             <span className="sm:hidden">
-              {dockCollapsed ? '展開道具欄' : '收合道具欄'}
+              {dockCollapsed ? t('hud.dockExpandMobile') : t('hud.dockCollapseMobile')}
+            </span>
+            <span aria-hidden="true" className="flex gap-0.5 opacity-60">
+              <span className="w-[1px] h-2.5 bg-[#b89254]" />
+              <span className="w-[1px] h-2.5 bg-[#b89254]" />
             </span>
           </button>
         </div>
 
         {/* Main Bottom Dock Surface */}
-        <div className="bg-[#131715]/96 border border-b-0 border-[#3f4440] px-2.5 sm:px-3.5 py-2 sm:py-2.5 flex flex-col gap-1.5 sm:gap-2">
-          <div className="flex items-center justify-between gap-2 sm:gap-3">
-            {/* Inventory Slots (L1 + Campaign items unified) */}
+        <div className="relative archival-plate border-b-0 px-2.5 sm:px-3.5 py-2 sm:py-2.5 flex flex-col gap-2">
+          <CornerBrackets size={8} color="#9e7f4a" inset={2} />
+
+          <div className="flex items-center justify-between gap-2.5 sm:gap-3">
+            {/* Recessed Inventory Tray (L1 + Campaign items unified) */}
             <div
-              className="flex items-center gap-1.5 overflow-x-auto flex-nowrap no-scrollbar flex-1 min-w-0"
+              className="flex items-center gap-1.5 overflow-x-auto flex-nowrap no-scrollbar flex-1 min-w-0 archival-well p-1"
               role="region"
-              aria-label="道具欄"
+              aria-label={t('hud.inventoryAria')}
             >
               {totalItems === 0 ? (
-                <span className="text-[11px] sm:text-xs text-[#9c988c] py-1.5 sm:py-2 px-1 truncate">
-                  尚無關鍵道具——點擊場景儲物點、暗格或機關探索
+                <span className="text-[11px] sm:text-xs text-[#9c988c] py-2 px-2.5 truncate italic">
+                  {t('hud.inventoryEmpty')}
                 </span>
               ) : (
                 <>
                   {state.inventory.map((itemId, idx) => {
-                    const meta = ITEM_META[itemId];
+                    const locItem = itemText(itemId);
                     const isSel = state.selectedItem === itemId;
+                    const isCombinable = Boolean(ITEM_META[itemId].combinableWith);
                     return (
                       <button
                         key={itemId}
@@ -499,25 +774,34 @@ export const GameHud: React.FC<GameHudProps> = ({
                           e.currentTarget.blur();
                           handleInventoryClick(itemId);
                         }}
-                        title={`${meta.name}：${meta.description}`}
-                        className={`min-h-[44px] sm:h-11 px-2.5 shrink-0 flex items-center gap-1.5 sm:gap-2 border text-xs transition-colors cursor-pointer whitespace-nowrap ${
+                        title={`${locItem.name} — ${locItem.description}`}
+                        className={`relative min-h-[44px] sm:h-11 px-2.5 shrink-0 flex items-center gap-2 border text-xs transition-colors cursor-pointer whitespace-nowrap ${
                           isSel
-                            ? 'bg-[#3d3122] border-[#cca059] text-[#f4ead5]'
-                            : 'bg-[#1b201d] border-[#393f3b] text-[#d2cdc0] hover:bg-[#252b27]'
+                            ? 'bg-gradient-to-b from-[#493822] to-[#342717] border-[#d9ac5e] text-[#faf1dd] shadow-[inset_0_1px_0_rgba(255,236,192,0.28)]'
+                            : 'bg-gradient-to-b from-[#1e2421] to-[#161b18] border-[#3c433e] text-[#dbd6c8] hover:border-[#6a6350] hover:from-[#262e2a]'
                         }`}
                       >
-                        <span className="hidden sm:inline font-mono-tabular text-[10px] text-[#9e9a8f]">
+                        {isSel && (
+                          <span aria-hidden="true" className="absolute inset-x-1.5 top-0 h-[2px] bg-[#f0cb7e]" />
+                        )}
+                        <span className="hidden sm:inline-flex items-center justify-center w-4 h-4 bg-[#101412] border border-[#424844] font-mono-tabular text-[10px] text-[#b5ae9d]">
                           {idx + 1}
                         </span>
                         <ItemIconSvg itemId={itemId} className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
-                        <span>{meta.name}</span>
+                        <span>{locItem.name}</span>
+                        {isCombinable && (
+                          <span
+                            aria-hidden="true"
+                            className="w-1.5 h-1.5 rotate-45 bg-[#d4a454]/80 shrink-0"
+                          />
+                        )}
                       </button>
                     );
                   })}
 
                   {state.campaignItems.map((cItemId) => {
-                    const meta = CAMPAIGN_ITEMS_META[cItemId];
-                    if (!meta) return null;
+                    if (!CAMPAIGN_ITEMS_META[cItemId]) return null;
+                    const locItem = campaignItemText(cItemId);
                     const isSel = state.selectedCampaignItem === cItemId;
                     return (
                       <button
@@ -528,15 +812,18 @@ export const GameHud: React.FC<GameHudProps> = ({
                           e.currentTarget.blur();
                           handleCampaignItemClick(cItemId);
                         }}
-                        title={`${meta.name}：${meta.description}`}
-                        className={`min-h-[44px] sm:h-11 px-2.5 shrink-0 flex items-center gap-1.5 sm:gap-2 border text-xs transition-colors cursor-pointer whitespace-nowrap ${
+                        title={`${locItem.name} — ${locItem.description}`}
+                        className={`relative min-h-[44px] sm:h-11 px-2.5 shrink-0 flex items-center gap-2 border text-xs transition-colors cursor-pointer whitespace-nowrap ${
                           isSel
-                            ? 'bg-[#3d3122] border-[#cca059] text-[#f4ead5]'
-                            : 'bg-[#1c2320] border-[#425049] text-[#d6d4c8] hover:bg-[#26302b]'
+                            ? 'bg-gradient-to-b from-[#493822] to-[#342717] border-[#d9ac5e] text-[#faf1dd] shadow-[inset_0_1px_0_rgba(255,236,192,0.28)]'
+                            : 'bg-gradient-to-b from-[#1d2622] to-[#151d1a] border-[#45564d] text-[#dce0d5] hover:border-[#788a7d] hover:from-[#25312c]'
                         }`}
                       >
+                        {isSel && (
+                          <span aria-hidden="true" className="absolute inset-x-1.5 top-0 h-[2px] bg-[#f0cb7e]" />
+                        )}
                         <CampaignItemIconSvg itemId={cItemId} className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
-                        <span>{meta.name}</span>
+                        <span>{locItem.name}</span>
                       </button>
                     );
                   })}
@@ -544,7 +831,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               )}
             </div>
 
-            {/* Combine Action + Current Chapter Room Strip (Desktop) */}
+            {/* Combine Action + Engraved Chapter Sector Switchboard (Desktop) */}
             <div className="flex items-center gap-2 shrink-0">
               {state.selectedItem && ITEM_META[state.selectedItem].combinableWith && (
                 <button
@@ -554,22 +841,22 @@ export const GameHud: React.FC<GameHudProps> = ({
                     e.currentTarget.blur();
                     setCombineMode((v) => !v);
                   }}
-                  className={`min-h-[40px] px-2.5 sm:px-3 border text-xs cursor-pointer transition-colors whitespace-nowrap ${
+                  className={`min-h-[42px] px-3 text-xs cursor-pointer whitespace-nowrap ${
                     combineMode
-                      ? 'bg-[#8f4c2f] border-[#d69168] text-[#fff6ea]'
-                      : 'bg-[#262b27] border-[#5d5646] text-[#e0d4bc] hover:bg-[#333934]'
+                      ? 'archival-cta text-[#fff7eb]'
+                      : 'archival-btn-brass text-[#f7ebd2]'
                   }`}
                 >
-                  {combineMode ? '點選目標組合' : '組合道具'}
+                  {combineMode ? t('hud.combineActive') : t('hud.combineBtn')}
                 </button>
               )}
 
-              {/* Current chapter room strip */}
-              <div className="hidden lg:flex items-center gap-1 border-l border-[#343936] pl-2">
+              {/* Current chapter room switchboard */}
+              <div className="hidden lg:flex items-center gap-1 border-l border-[#3a403c] pl-2.5">
                 {levelMeta.roomIds.map((rId) => {
                   const visited = state.visitedRooms.includes(rId);
                   const active = state.currentRoom === rId;
-                  const meta = CAMPAIGN_ROOMS[rId];
+                  const rLoc = roomText(rId);
                   return (
                     <button
                       key={rId}
@@ -580,16 +867,23 @@ export const GameHud: React.FC<GameHudProps> = ({
                         e.currentTarget.blur();
                         if (visited && !active) onJumpRoom(rId);
                       }}
-                      title={visited ? `前往 ${meta.name}` : `${meta.name}（尚未抵達）`}
-                      className={`h-8 px-1.5 text-[11px] font-mono-tabular border transition-colors whitespace-nowrap ${
+                      title={
+                        visited
+                          ? t('hud.roomGoTitle', { room: rLoc.name })
+                          : t('hud.roomLockedTitle', { room: rLoc.name })
+                      }
+                      className={`relative h-9 px-2 text-[11px] font-mono-tabular border transition-colors whitespace-nowrap ${
                         active
-                          ? 'bg-[#4f3d28] border-[#c49752] text-[#f5ebd6]'
+                          ? 'bg-gradient-to-b from-[#544026] to-[#3c2d19] border-[#d4a557] text-[#faf1dc]'
                           : visited
-                            ? 'bg-[#1b201e] border-[#3d4440] text-[#c2beb2] hover:bg-[#272e2b] cursor-pointer'
-                            : 'bg-[#121514] border-[#262a28] text-[#666b68] cursor-not-allowed'
+                            ? 'bg-[#1b201e] border-[#3f4642] text-[#cac6ba] hover:bg-[#272f2b] hover:border-[#6a6757] cursor-pointer'
+                            : 'bg-[#101412] border-[#252a27] text-[#5e6460] cursor-not-allowed'
                       }`}
                     >
-                      {meta.shortName}
+                      {rLoc.shortName}
+                      {active && (
+                        <span aria-hidden="true" className="absolute inset-x-1 bottom-0 h-[2px] bg-[#f0cb7c]" />
+                      )}
                     </button>
                   );
                 })}
@@ -600,11 +894,11 @@ export const GameHud: React.FC<GameHudProps> = ({
                     e.currentTarget.blur();
                     onOpenNotebook('map');
                   }}
-                  title="開啟七章四十七房戰役全圖"
-                  className="h-8 px-2 flex items-center gap-1 bg-[#1e2421] hover:bg-[#2a322e] border border-[#4a524d] text-[11px] text-[#d6c294] cursor-pointer whitespace-nowrap"
+                  title={t('hud.fullMapTitle')}
+                  className="h-9 px-2.5 flex items-center gap-1.5 archival-btn-brass text-[11px] text-[#f5e7c8] cursor-pointer whitespace-nowrap ml-0.5"
                 >
-                  <MapIcon />
-                  <span>全圖</span>
+                  <MapIcon className="w-3.5 h-3.5 text-[#f0ce86]" />
+                  <span>{t('hud.fullMapBtn')}</span>
                 </button>
               </div>
             </div>
@@ -612,15 +906,15 @@ export const GameHud: React.FC<GameHudProps> = ({
 
           {/* Selected item concise description */}
           {selectedDescription && (
-            <div className="text-[11px] text-[#c2bcb0] border-t border-[#292e2b] pt-1.5 flex items-center justify-between gap-3">
+            <div className="text-[11px] text-[#ccc6b8] border-t border-[#2e3430] pt-1.5 flex items-center justify-between gap-3 px-0.5">
               <span className="truncate sm:whitespace-normal">
-                <strong className="text-[#e5cc9b] font-medium mr-1.5">
+                <strong className="text-[#eccf95] font-medium mr-2">
                   {selectedDescription.name}
                 </strong>
                 {selectedDescription.description}
               </span>
               {combineMode && (
-                <span className="text-[#e0a268] shrink-0">點擊另一件相關道具</span>
+                <span className="text-[#e6a66c] shrink-0 font-medium">{t('hud.combineHint')}</span>
               )}
             </div>
           )}

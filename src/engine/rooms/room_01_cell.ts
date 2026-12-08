@@ -34,6 +34,7 @@ import {
 } from '../fxKit';
 import { easeInOutCubic } from '../../game/rollingMatMath';
 import { BuiltRoom, InteractableTarget } from './types';
+import { cardinalOutwardNormal } from '../../game/roomConnection';
 import { GameState } from '../../game/types';
 
 /**
@@ -102,6 +103,17 @@ export function buildRoom01Cell(
   conduit.position.set(0, H - 0.05, -0.35);
   conduit.name = 'static_conduit';
   group.add(conduit);
+
+  // Cast-iron ceiling conduit junction box & bolted pipe saddle clamps anchoring overhead runs
+  const junctionBox = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.048, 12), mats.darkIron);
+  junctionBox.position.set(0, H - 0.024, -0.15);
+  group.add(junctionBox);
+  for (const cz of [-1.45, -0.95, 0.45, 1.35]) {
+    const strap = new THREE.Mesh(new THREE.TorusGeometry(0.042, 0.008, 6, 10, Math.PI), mats.darkIron);
+    strap.rotation.z = Math.PI;
+    strap.position.set(-W / 2 + 0.1, H - 0.14, cz);
+    group.add(strap);
+  }
 
   // Single hanging industrial caged prison lamp (THE ONLY LIGHT SOURCE in the cell!) + Volumetric Dusty Shaft
   const { group: hangingLamp, bulbMat } = createIndustrialHangingLamp(
@@ -274,15 +286,24 @@ export function buildRoom01Cell(
   southWall.name = 'static_wall_south';
   group.add(southWall);
 
-  // --- High Barred Window on South Wall (600x400mm) ---
+  // --- High Barred Window on South Wall (600x400mm) with Concrete Masonry Reveal & Subtle Moonlight Shaft ---
   const winGroup = new THREE.Group();
   winGroup.name = 'static_south_window';
   winGroup.position.set(-0.2, 2.28, D / 2 - 0.01);
+  // Concrete lintel header & side reveal jambs
+  const winLintel = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.065, 0.14), mats.concreteTrim);
+  winLintel.position.set(0, 0.27, -0.05);
+  winGroup.add(winLintel);
+  for (const sx of [-0.36, 0.36]) {
+    const winJamb = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.52, 0.12), mats.concreteTrim);
+    winJamb.position.set(sx, 0, -0.04);
+    winGroup.add(winJamb);
+  }
   const winFrame = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.48, 0.08), mats.rustedIron);
   winGroup.add(winFrame);
   const winBack = new THREE.Mesh(
     new THREE.PlaneGeometry(0.58, 0.38),
-    new THREE.MeshBasicMaterial({ color: 0x0d1213 }),
+    new THREE.MeshBasicMaterial({ color: 0x162430 }),
   );
   winBack.rotation.y = Math.PI;
   winBack.position.z = -0.025;
@@ -292,14 +313,32 @@ export function buildRoom01Cell(
   winGlass.rotation.y = Math.PI;
   winGlass.position.z = -0.042;
   winGroup.add(winGlass);
+  // Horizontal iron tie-bar + 5 vertical security bars
+  const winCrossBar = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.58, 8), mats.rustedIron);
+  winCrossBar.rotation.z = Math.PI / 2;
+  winCrossBar.position.set(0, 0, -0.05);
+  winGroup.add(winCrossBar);
   for (let i = -2; i <= 2; i++) {
     const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.4, 8), mats.rustedIron);
     bar.position.set(i * 0.11, 0, -0.05);
     winGroup.add(bar);
   }
-  const winSill = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.04, 0.16), mats.blockWall);
-  winSill.position.set(0, -0.25, -0.06);
+  const winSill = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.05, 0.18), mats.concreteTrim);
+  winSill.position.set(0, -0.255, -0.06);
   winGroup.add(winSill);
+  // Subtle translucent cold moonlight shaft slanting inward (pure shader mesh, preserves single-light invariant!)
+  const moonShaft = createVolumetricCone({
+    topRadius: 0.24,
+    bottomRadius: 0.72,
+    height: 1.95,
+    color: 0x86a8c6,
+    opacity: 0.062,
+    power: 2.35,
+  });
+  moonShaft.mesh.position.set(0, -0.04, -0.08);
+  moonShaft.mesh.rotation.x = 0.62;
+  extraMats.push(moonShaft.material);
+  winGroup.add(moonShaft.mesh);
   group.add(winGroup);
 
   // --- Wall Carving Clue (△ → □ → ○) on South Wall — Primary v3 Close-Up Inspect Target (0.45m framing!) ---
@@ -345,11 +384,34 @@ export function buildRoom01Cell(
   group.add(crackGroup);
   registerInteractable(interactables, hookHit, 'hook', '檢視南牆磚縫（小鐵鉤）');
 
-  // --- Portal: North Cell Door & Meal Slot ---
+  // --- Portal: North Cell Door & Riveted Iron Jamb Reinforcement + Meal Slot ---
   const cellDoorRig = createBarredDoor(mats, 'portal_cell_door', false);
   cellDoorRig.root.position.set(doorX, 0, -D / 2 - 0.02);
   group.add(cellDoorRig.root);
   registerInteractable(interactables, cellDoorRig.hitBox, 'cell_door', '牢房鐵門');
+
+  // Heavy riveted steel doorway casing & bolted cast-iron threshold strip framing north cell door
+  const doorTrimGroup = new THREE.Group();
+  doorTrimGroup.name = 'static_cell_door_trim';
+  doorTrimGroup.position.set(doorX, 0, -D / 2 + 0.015);
+  const doorThreshold = new THREE.Mesh(createBeveledPanel(0.96, 0.016, 0.14, 0.008, 0.003), mats.darkIron);
+  doorThreshold.position.set(0, 0.008, 0.02);
+  doorTrimGroup.add(doorThreshold);
+  for (const jx of [-0.48, 0.48]) {
+    const jambPlate = new THREE.Mesh(new THREE.BoxGeometry(0.055, 2.14, 0.028), mats.darkIron);
+    jambPlate.position.set(jx, 1.07, 0);
+    doorTrimGroup.add(jambPlate);
+    for (const ry of [0.28, 0.88, 1.48, 1.96]) {
+      const rivet = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.014, 6), mats.agedBrass);
+      rivet.rotation.x = Math.PI / 2;
+      rivet.position.set(jx, ry, 0.016);
+      doorTrimGroup.add(rivet);
+    }
+  }
+  const headPlate = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.065, 0.032), mats.darkIron);
+  headPlate.position.set(0, 2.13, 0);
+  doorTrimGroup.add(headPlate);
+  group.add(doorTrimGroup);
 
   // Meal Slot (250x150mm) beside door on north wall with beveled frame, hinge barrels & arched pull handle
   const mealSlotGroup = new THREE.Group();
@@ -902,10 +964,33 @@ export function buildRoom01Cell(
   sinkUnit.position.set(-W / 2, 0, 0.18);
   group.add(sinkUnit);
 
-  // Floor drain grate, reflective water puddle & animated dripping faucet/pipe droplet + ripple rings
-  const cellDrain = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.012, 16), mats.darkIron);
-  cellDrain.position.set(-1.12, 0.006, -0.18);
-  group.add(cellDrain);
+  // Detailed cast-iron slotted floor drain grate assembly, reflective water puddle & animated drips
+  const cellDrainGroup = new THREE.Group();
+  cellDrainGroup.name = 'static_cell_floor_drain';
+  cellDrainGroup.position.set(-1.12, 0.004, -0.18);
+  const drainPitMat = new THREE.MeshBasicMaterial({ color: 0x070909 });
+  extraMats.push(drainPitMat);
+  const drainPit = new THREE.Mesh(new THREE.CircleGeometry(0.088, 18), drainPitMat);
+  drainPit.rotation.x = -Math.PI / 2;
+  drainPit.position.y = 0.002;
+  cellDrainGroup.add(drainPit);
+  const drainCollar = new THREE.Mesh(new THREE.TorusGeometry(0.098, 0.013, 8, 20), mats.darkIron);
+  drainCollar.rotation.x = Math.PI / 2;
+  drainCollar.position.y = 0.006;
+  cellDrainGroup.add(drainCollar);
+  for (let b = -2; b <= 2; b++) {
+    const barLen = 2 * Math.sqrt(Math.max(0.0004, 0.088 * 0.088 - (b * 0.032) * (b * 0.032)));
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(barLen, 0.008, 0.011), mats.rustedIron);
+    bar.position.set(0, 0.007, b * 0.032);
+    cellDrainGroup.add(bar);
+  }
+  for (let a = 0; a < 4; a++) {
+    const rad = (a * Math.PI) / 2 + Math.PI / 4;
+    const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.008, 6), mats.agedBrass);
+    bolt.position.set(Math.cos(rad) * 0.098, 0.014, Math.sin(rad) * 0.098);
+    cellDrainGroup.add(bolt);
+  }
+  group.add(cellDrainGroup);
   addFloorPuddle(group, mats, -1.08, -0.22, 0.46, 0.58, 0.25);
   addFloorPuddle(group, mats, 0.32, -1.42, 0.36, 0.28, -0.4);
 
@@ -1050,9 +1135,20 @@ export function buildRoom01Cell(
     targetTankLidProgress = o.toilet_tank === 'open' ? 1 : 0;
     sliverMesh.visible = o.toilet_tank === 'open' && o.metal_sliver === 'inplace';
 
-    // When re-entering room with already-opened props, snap cleanly on first applyState
+    // When re-entering room or loading saved progress with already-opened doors/props, snap cleanly
+    if (state.phase === 'title') {
+      initializedState = false;
+    }
     if (!initializedState) {
-      initializedState = true;
+      if (state.phase !== 'title') {
+        initializedState = true;
+      }
+      doorAngle = targetDoorAngle;
+      cellDoorRig.doorPivot.rotation.y = doorAngle;
+      boardAngle = targetBoardAngle;
+      bedBoardPivot.rotation.x = boardAngle;
+      mealSlotAngle = targetMealSlotAngle;
+      slotFlapPivot.rotation.x = mealSlotAngle;
       matAnimProgress = targetMatProgress;
       tankLidProgress = targetTankLidProgress;
       pillowProgress = targetPillowProgress;
@@ -1164,6 +1260,33 @@ export function buildRoom01Cell(
         label: '前往走廊・梯間',
       },
     ],
+    openings: [
+      {
+        portalId: 'door_cell_exit',
+        targetRoom: 'room_02_corridor',
+        targetPortalId: 'door_cell_entry',
+        side: 'north',
+        anchorX: doorX,
+        anchorZ: -D / 2,
+        ...cardinalOutwardNormal('north'),
+        width: 0.9,
+        height: 2.1,
+        wallThickness: wallT,
+        isOpen: (s) => s.objects.cell_door === 'open',
+      },
+    ],
+    setNeighborMode: (isNeighbor, sharedPortalId) => {
+      vestibule.visible = !isNeighbor;
+      cellDoorRig.root.visible = !(isNeighbor && sharedPortalId === 'door_cell_exit');
+      if (!isSoftwareGl) {
+        mainLight.castShadow = !isNeighbor;
+      }
+    },
+    setNeighborMounted: (portalId, mounted) => {
+      if (portalId === 'door_cell_exit') {
+        vestibule.visible = !mounted;
+      }
+    },
     backgroundColor: 0x090b0a,
     fogColor: 0x0b0e0d,
     fogDensity: 0.075,
