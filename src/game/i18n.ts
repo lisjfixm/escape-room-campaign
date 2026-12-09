@@ -237,6 +237,8 @@ const UI_ZH_HANT = {
   'modal.filterAll': '全部線索',
   'modal.filterAllChapters': '全部章節',
   'modal.filterCurrentChapter': '僅本章',
+  'modal.clueLayerFilterAria': '線索分層篩選',
+  'modal.clueScopeFilterAria': '章節範圍篩選',
   'modal.cluesFilterEmpty': '目前篩選條件下尚無已記錄線索，可切換其他分層或檢視全部章節。',
   'modal.layerExplicit': '顯性',
   'modal.layerEnv': '環境',
@@ -568,6 +570,8 @@ const UI_EN: Record<UiKey, string> = {
   'modal.filterAll': 'All Clues',
   'modal.filterAllChapters': 'All Chapters',
   'modal.filterCurrentChapter': 'This Chapter',
+  'modal.clueLayerFilterAria': 'Clue layer filter',
+  'modal.clueScopeFilterAria': 'Chapter scope filter',
   'modal.cluesFilterEmpty': 'No discovered clues match the current filter. Try another layer or view all chapters.',
   'modal.layerExplicit': 'Direct',
   'modal.layerEnv': 'Ambient',
@@ -888,6 +892,8 @@ const UI_JA: Record<UiKey, string> = {
   'modal.filterAll': 'すべて表示',
   'modal.filterAllChapters': '全章',
   'modal.filterCurrentChapter': '現在の章のみ',
+  'modal.clueLayerFilterAria': '手掛かり層フィルター',
+  'modal.clueScopeFilterAria': '章節範囲フィルター',
   'modal.cluesFilterEmpty': '現在の絞り込み条件に一致する手掛かりはありません。他の層や全章表示をお試しください。',
   'modal.layerExplicit': '顕在',
   'modal.layerEnv': '環境',
@@ -1076,8 +1082,14 @@ export function getLocalizedLevel(levelId: LevelId, lang: LanguageCode): Localiz
                 ? '碼頭倉庫'
                 : '隱藏檔案室';
 
-  if (lang === 'en') return LEVELS_EN[levelId];
-  if (lang === 'ja') return LEVELS_JA[levelId];
+  const baseZh = {
+    shortName: base.shortName,
+    name: base.name,
+    subtitle: base.subtitle,
+    cartoucheTitle: baseCartouche,
+  };
+  if (lang === 'en') return LEVELS_EN[levelId] ?? baseZh;
+  if (lang === 'ja') return LEVELS_JA[levelId] ?? baseZh;
   if (lang === 'zh-Hans') {
     return {
       shortName: toSimplifiedChinese(base.shortName),
@@ -1096,11 +1108,16 @@ export function getLocalizedLevel(levelId: LevelId, lang: LanguageCode): Localiz
 
 export function getLocalizedRoom(roomId: RoomId, lang: LanguageCode): LocalizedRoomEntry {
   const base = CAMPAIGN_ROOMS[roomId];
+  if (!base) return { name: roomId, shortName: roomId, mapLabel: roomId, role: '' };
   const parts = base.shortName.split(' ');
   const baseMapLabel = parts.slice(1).join('') || base.name;
 
-  if (lang === 'en') return ROOMS_EN[roomId];
-  if (lang === 'ja') return ROOMS_JA[roomId];
+  if (lang === 'en') {
+    return ROOMS_EN[roomId] ?? { name: base.name, shortName: base.shortName, mapLabel: baseMapLabel, role: base.role };
+  }
+  if (lang === 'ja') {
+    return ROOMS_JA[roomId] ?? { name: base.name, shortName: base.shortName, mapLabel: baseMapLabel, role: base.role };
+  }
   if (lang === 'zh-Hans') {
     return {
       name: toSimplifiedChinese(base.name),
@@ -1134,8 +1151,9 @@ export function getLocalizedPlaque(roomId: RoomId, lang: LanguageCode): string {
 
 export function getLocalizedItem(itemId: ItemId, lang: LanguageCode): LocalizedItemEntry {
   const base = ITEM_META[itemId];
-  if (lang === 'en') return L1_ITEMS_EN[itemId];
-  if (lang === 'ja') return L1_ITEMS_JA[itemId];
+  if (!base) return { name: itemId, description: '' };
+  if (lang === 'en') return L1_ITEMS_EN[itemId] ?? { name: base.name, description: base.description };
+  if (lang === 'ja') return L1_ITEMS_JA[itemId] ?? { name: base.name, description: base.description };
   if (lang === 'zh-Hans') {
     return {
       name: toSimplifiedChinese(base.name),
@@ -1167,8 +1185,21 @@ export function getLocalizedCollectible(
   lang: LanguageCode,
 ): LocalizedCollectibleEntry {
   const base = COLLECTIBLES_META[collectibleId];
-  if (lang === 'en') return COLLECTIBLES_EN[collectibleId];
-  if (lang === 'ja') return COLLECTIBLES_JA[collectibleId];
+  if (!base) return { name: collectibleId, description: '', loreText: '' };
+  if (lang === 'en') {
+    return COLLECTIBLES_EN[collectibleId] ?? {
+      name: base.name,
+      description: base.description,
+      loreText: base.loreText,
+    };
+  }
+  if (lang === 'ja') {
+    return COLLECTIBLES_JA[collectibleId] ?? {
+      name: base.name,
+      description: base.description,
+      loreText: base.loreText,
+    };
+  }
   if (lang === 'zh-Hans') {
     return {
       name: toSimplifiedChinese(base.name),
@@ -1185,8 +1216,23 @@ export function getLocalizedCollectible(
 
 export function getLocalizedL1Clue(clueId: ClueId, lang: LanguageCode): LocalizedClueEntry {
   const base = CLUE_META[clueId];
-  if (lang === 'en') return L1_CLUES_EN[clueId];
-  if (lang === 'ja') return L1_CLUES_JA[clueId];
+  if (!base) return { title: clueId, source: '', body: '' };
+  if (lang === 'en') {
+    return L1_CLUES_EN[clueId] ?? {
+      title: base.title,
+      source: base.source,
+      body: base.body,
+      highlight: base.highlight,
+    };
+  }
+  if (lang === 'ja') {
+    return L1_CLUES_JA[clueId] ?? {
+      title: base.title,
+      source: base.source,
+      body: base.body,
+      highlight: base.highlight,
+    };
+  }
   if (lang === 'zh-Hans') {
     return {
       title: toSimplifiedChinese(base.title),

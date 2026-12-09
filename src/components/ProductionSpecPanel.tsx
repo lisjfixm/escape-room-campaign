@@ -661,6 +661,7 @@ export const ProductionSpecPanel: React.FC<ProductionSpecPanelProps> = ({
                   <button
                     key={ck}
                     type="button"
+                    aria-pressed={sfxCategory === ck}
                     onClick={() => setSfxCategory(ck)}
                     className={`min-h-[32px] px-2 text-[11px] border cursor-pointer ${
                       sfxCategory === ck

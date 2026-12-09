@@ -285,6 +285,9 @@ export class PrisonEngine {
   private lastPointerY = 0;
   private lastHoverId: string | null = null;
   private lastRaycastMs = 0;
+  // Independent throttle stamp for pointer hover raycasts so hover and the center
+  // crosshair check never suppress each other; both share raycastIntervalMs.
+  private lastHoverRaycastMs = 0;
 
   // First-person Autopilot steering state
   private autopilotTargetId: string | null = null;
@@ -1317,10 +1320,10 @@ export class PrisonEngine {
     // Do not run hover raycasts for touch moves (touch relies on center crosshair & direct tap)
     if (e.pointerType === 'touch') return;
 
-    // Throttled pointer hover raycast
+    // Throttled pointer hover raycast; same profile-driven budget as the center crosshair
     const now = performance.now();
-    if (now - this.lastRaycastMs < 65) return;
-    this.lastRaycastMs = now;
+    if (now - this.lastHoverRaycastMs < this.raycastIntervalMs) return;
+    this.lastHoverRaycastMs = now;
 
     const rect = this.renderer.domElement.getBoundingClientRect();
     _clickNdc.set(

@@ -29,7 +29,7 @@ import {
   UiKey,
 } from './i18n';
 import { DEFAULT_USER_SETTINGS, sanitizeUserSettings } from './settings';
-import { ClueId, ItemId, RoomId } from './types';
+import { ClueId, CollectibleId, ItemId, RoomId } from './types';
 import { toSimplifiedChinese } from './zhConvert';
 
 test('i18n: all 4 languages define every UI key with non-empty strings', () => {
@@ -147,6 +147,20 @@ test('i18n: objectives, dynamic labels, and 3-tier progressive hints localize cl
     if (lang === 'en') assert.equal(cistern, 'Iron Cistern Lid');
     if (lang === 'ja') assert.equal(cistern, '鉄製水槽の蓋');
   }
+});
+
+test('i18n: resolvers degrade to id placeholders instead of crashing on unknown ids', () => {
+  const bogusItem = 'bogus_item' as ItemId;
+  for (const lang of SUPPORTED_LANGUAGES) {
+    const item = getLocalizedItem(bogusItem, lang);
+    assert.equal(item.name, 'bogus_item');
+    const room = getLocalizedRoom('room_fake' as RoomId, lang);
+    assert.equal(room.name, 'room_fake');
+  }
+  const relic = getLocalizedCollectible('bogus_relic' as CollectibleId, 'ja');
+  assert.equal(relic.name, 'bogus_relic');
+  const clue = getLocalizedL1Clue('bogus_clue' as ClueId, 'en');
+  assert.equal(clue.title, 'bogus_clue');
 });
 
 test('settings: language code validation and persistence sanitization', () => {

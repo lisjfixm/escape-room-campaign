@@ -20,6 +20,7 @@ export const InspectOverlay: React.FC<InspectOverlayProps> = ({
   const isLeaving = mode === 'exiting';
   const pinchDistRef = useRef<number | null>(null);
   const returnBtnRef = useRef<HTMLButtonElement | null>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
 
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     if (e.touches.length === 2) {
@@ -56,6 +57,20 @@ export const InspectOverlay: React.FC<InspectOverlayProps> = ({
     if (!onZoom) return;
     onZoom(e.deltaY > 0 ? 3 : -3);
   };
+
+  // Record the element that opened the overlay so focus can be restored to it
+  // on unmount (mirrors useModalFocusTrap's previouslyFocused handling).
+  useEffect(() => {
+    openerRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    return () => {
+      const opener = openerRef.current;
+      if (opener && document.contains(opener)) {
+        opener.focus({ preventScroll: true });
+      }
+      openerRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (!isLeaving) returnBtnRef.current?.focus({ preventScroll: true });

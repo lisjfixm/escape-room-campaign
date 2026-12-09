@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CAMPAIGN_ITEMS_META, CAMPAIGN_ROOMS } from './campaignData';
+import {
+  ALL_CAMPAIGN_CLUES,
+  CAMPAIGN_ITEMS_META,
+  CAMPAIGN_LEVELS,
+  CAMPAIGN_ROOMS,
+  COLLECTIBLES_META,
+} from './campaignData';
+import { CLUE_META, ITEM_META } from './catalog';
+import { ALL_V7_CLUES } from './v7Reinforcement';
 import { loadSavedCampaignPatch, SAVE_STORAGE_KEY } from './campaignState';
 import { RoomId } from './types';
 
@@ -125,6 +133,52 @@ test('loadSavedCampaignPatch: coerces elapsedSeconds to a finite non-negative in
     const neg = loadSavedCampaignPatch();
     assert.ok(neg);
     assert.equal(neg?.elapsedSeconds, undefined);
+  } finally {
+    (globalThis as { window?: unknown }).window = originalWindow;
+  }
+});
+
+test('loadSavedCampaignPatch: filters unknown ids from persisted id lists against META sets', () => {
+  const originalWindow = (globalThis as { window?: unknown }).window;
+  const makeStorage = (raw: string) => ({
+    getItem: () => raw,
+    setItem: () => {},
+    removeItem: () => {},
+  });
+
+  const validInventory = Object.keys(ITEM_META)[0];
+  const validCampaignItem = Object.keys(CAMPAIGN_ITEMS_META)[0];
+  const validClue = Object.keys(CLUE_META)[0];
+  const validCollectible = Object.keys(COLLECTIBLES_META)[0];
+  const validLevel = CAMPAIGN_LEVELS[0].id;
+  const validRoom = Object.keys(CAMPAIGN_ROOMS)[0];
+  const validCampaignClue =
+    Object.keys(ALL_V7_CLUES)[0] ?? Object.keys(ALL_CAMPAIGN_CLUES)[0];
+
+  const raw = JSON.stringify({
+    currentRoom: 'room_10_well',
+    visitedRooms: [validRoom, 'room_fake_room'],
+    inventory: [validInventory, 'fake_item'],
+    discoveredClues: [validClue, 'fake_clue'],
+    campaignItems: [validCampaignItem, 'fake_campaign_item'],
+    campaignClues: [validCampaignClue, 'fake_campaign_clue'],
+    collectibles: [validCollectible, 'fake_relic'],
+    placedCollectibles: [validCollectible, 'fake_relic2'],
+    clearedLevels: [validLevel, 'fake_level'],
+  });
+
+  try {
+    (globalThis as { window?: unknown }).window = { localStorage: makeStorage(raw) };
+    const patch = loadSavedCampaignPatch();
+    assert.ok(patch);
+    assert.deepEqual(patch.inventory, [validInventory]);
+    assert.deepEqual(patch.campaignItems, [validCampaignItem]);
+    assert.deepEqual(patch.discoveredClues, [validClue]);
+    assert.deepEqual(patch.campaignClues, [validCampaignClue]);
+    assert.deepEqual(patch.collectibles, [validCollectible]);
+    assert.deepEqual(patch.placedCollectibles, [validCollectible]);
+    assert.deepEqual(patch.clearedLevels, [validLevel]);
+    assert.deepEqual(patch.visitedRooms, [validRoom]);
   } finally {
     (globalThis as { window?: unknown }).window = originalWindow;
   }

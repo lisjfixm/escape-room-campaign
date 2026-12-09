@@ -328,6 +328,7 @@ export const VintageCampaignMap: React.FC<VintageCampaignMapProps> = ({
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
+          onLostPointerCapture={handlePointerUp}
         >
           <defs>
             {/* Aged Antique Parchment Gradient */}

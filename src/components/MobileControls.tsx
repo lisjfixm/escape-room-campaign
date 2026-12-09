@@ -171,14 +171,16 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
   };
 
   const handleStickUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (activePointerRef.current !== e.pointerId) return;
     e.stopPropagation();
-    try {
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId);
+    const activeId = activePointerRef.current;
+    if (activeId !== null && activeId === e.pointerId) {
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // ignore
       }
-    } catch {
-      // ignore
     }
     resetStick();
   };
@@ -207,6 +209,8 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
           onPointerMove={handleStickMove}
           onPointerUp={handleStickUp}
           onPointerCancel={handleStickUp}
+          onPointerLeave={handleStickUp}
+          onLostPointerCapture={handleStickUp}
           onKeyDown={handleStickKeyDown}
           onKeyUp={handleStickKeyUp}
           onBlur={resetStick}

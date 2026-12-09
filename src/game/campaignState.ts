@@ -7,7 +7,7 @@ import {
   COLLECTIBLES_META,
   getLevelMeta,
 } from './campaignData';
-import { CLUE_META } from './catalog';
+import { CLUE_META, ITEM_META } from './catalog';
 import {
   ALL_V7_AMBIENT_ITEMS,
   ALL_V7_CLUES,
@@ -683,7 +683,28 @@ export function loadSavedCampaignPatch(): Partial<GameState> | null {
     if (candidate.campaignObjects !== undefined && (typeof candidate.campaignObjects !== 'object' || candidate.campaignObjects === null)) {
       return null;
     }
+    // Restrict persisted id lists to ids backed by existing META/constant maps.
+    // Valid saves never hold ids outside these sets, so filtering cannot drop
+    // legitimate progress; corrupted saves otherwise feed unknown ids to UI lookups.
+    const knownIdSets: Record<string, Set<string>> = {
+      inventory: new Set(Object.keys(ITEM_META)),
+      campaignItems: new Set(Object.keys(CAMPAIGN_ITEMS_META)),
+      discoveredClues: new Set(Object.keys(CLUE_META)),
+      campaignClues: new Set([...Object.keys(ALL_V7_CLUES), ...Object.keys(ALL_CAMPAIGN_CLUES)]),
+      collectibles: new Set(Object.keys(COLLECTIBLES_META)),
+      placedCollectibles: new Set(Object.keys(COLLECTIBLES_META)),
+      clearedLevels: new Set(CAMPAIGN_LEVELS.map((l) => l.id)),
+      visitedRooms: new Set(Object.keys(CAMPAIGN_ROOMS)),
+    };
     const patch = parsed as Partial<GameState>;
+    for (const [key, known] of Object.entries(knownIdSets)) {
+      const list = candidate[key];
+      if (Array.isArray(list)) {
+        (patch as Record<string, unknown>)[key] = list.filter(
+          (v): v is string => typeof v === 'string' && known.has(v),
+        );
+      }
+    }
     // Coerce elapsedSeconds to a finite non-negative integer; drop a malformed value.
     const rawElapsed = candidate.elapsedSeconds;
     if (typeof rawElapsed === 'number' && Number.isFinite(rawElapsed) && rawElapsed >= 0) {

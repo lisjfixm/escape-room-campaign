@@ -632,6 +632,7 @@ export const InspectModal: React.FC<InspectModalProps> = ({
                 <div
                   className="inline-flex flex-wrap items-center archival-well p-1 gap-1"
                   role="group"
+                  aria-label={t('modal.clueLayerFilterAria')}
                 >
                   {(['全部', '顯性', '環境', '隱藏', '敘事'] as const).map((layer) => {
                     const active = clueLayerFilter === layer;
@@ -660,6 +661,7 @@ export const InspectModal: React.FC<InspectModalProps> = ({
                 <div
                   className="inline-flex items-center archival-well p-1 gap-1"
                   role="group"
+                  aria-label={t('modal.clueScopeFilterAria')}
                 >
                   {([
                     { id: 'all' as const, label: t('modal.filterAllChapters') },

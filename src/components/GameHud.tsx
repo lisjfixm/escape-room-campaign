@@ -552,6 +552,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             </div>
             <button
               type="button"
+              tabIndex={-1}
               onClick={onDismissHint}
               className="min-h-[44px] sm:min-h-[28px] px-2.5 py-0.5 text-[#b5afa0] hover:text-[#f5efe0] cursor-pointer"
             >
@@ -570,6 +571,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             {activeHint.tier < 3 && (
               <button
                 type="button"
+                tabIndex={-1}
                 data-testid="hud-hint-next-btn"
                 onClick={onRequestHint}
                 className="px-3 py-1 min-h-[44px] sm:min-h-[32px] archival-btn-brass text-[11px] text-[#fbf2dc] cursor-pointer shrink-0"
@@ -664,6 +666,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               <span>{t('hud.hidingCloset')}</span>
               <button
                 type="button"
+                tabIndex={-1}
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.currentTarget.blur();
