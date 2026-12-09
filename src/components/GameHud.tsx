@@ -187,6 +187,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             type="button"
             tabIndex={-1}
             aria-expanded={!objectiveCollapsedMobile}
+            aria-controls="hud-objective-panel"
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.currentTarget.blur();
@@ -239,6 +240,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
 
           <div
+            id="hud-objective-panel"
             className={`flex items-start gap-1.5 text-[11px] sm:text-xs text-[#dcd6c8] leading-snug ${
               objectiveCollapsedMobile ? 'hidden sm:flex' : ''
             }`}
@@ -316,6 +318,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 type="button"
                 tabIndex={-1}
                 data-testid="autoplay-route-toggle"
+                aria-pressed={autoPlayCollectRelics}
                 aria-label={t('autoplay.routeAria')}
                 onClick={(e) => {
                   e.currentTarget.blur();

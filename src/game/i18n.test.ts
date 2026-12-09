@@ -18,6 +18,7 @@ import {
   getLocalizedL1Clue,
   getLocalizedLevel,
   getLocalizedObjective,
+  getLocalizedPlaque,
   getLocalizedRoom,
   isLanguageCode,
   LANGUAGE_OPTIONS,
@@ -244,6 +245,59 @@ test('i18n: dynamic engine loading labels, plaques, portals, stashes, mechanisms
       const portalEn = localizeDynamicText(conn.label, 'en');
       assert.ok(!hasCjk(portalEn), `Portal leaked CJK for ${room.id} (${conn.label}): ${portalEn}`);
     }
+  }
+});
+
+test('i18n: all 47 wall plaques localize in EN/JA/ZH with preserved codes, numbers, and direction markers', () => {
+  const hasCjk = (s: string) => /[\u4e00-\u9fff]/.test(s);
+  const tokenRe = /[0-9A-Za-z°·+\-]+/g;
+
+  for (const room of Object.values(CAMPAIGN_ROOMS)) {
+    const original = room.wallPlaqueText;
+    const tokens = original.match(tokenRe) ?? [];
+
+    for (const lang of SUPPORTED_LANGUAGES) {
+      const plaque = getLocalizedPlaque(room.id, lang);
+      assert.ok(plaque.trim().length > 0, `${lang} plaque empty for ${room.id}`);
+      if (lang === 'en') {
+        assert.ok(!hasCjk(plaque), `EN plaque leaked CJK for ${room.id}: ${plaque}`);
+        for (const token of tokens) {
+          assert.ok(
+            plaque.includes(token),
+            `EN plaque missing token ${token} for ${room.id}: ${plaque}`,
+          );
+        }
+        for (const marker of ['△', '□', '○', '↑', '→', '／']) {
+          if (original.includes(marker)) {
+            assert.ok(
+              plaque.includes(marker),
+              `EN plaque missing marker ${marker} for ${room.id}: ${plaque}`,
+            );
+          }
+        }
+      }
+      if (lang === 'ja') {
+        for (const token of tokens) {
+          assert.ok(
+            plaque.includes(token),
+            `JA plaque missing token ${token} for ${room.id}: ${plaque}`,
+          );
+        }
+      }
+    }
+
+    // Caption "<plaque>——<role>" must route through the localized plaque table
+    const caption = `${original}——${room.role}`;
+    const enCaption = localizeDynamicText(caption, 'en');
+    const jaCaption = localizeDynamicText(caption, 'ja');
+    const hansCaption = localizeDynamicText(caption, 'zh-Hans');
+    assert.ok(!hasCjk(enCaption), `EN caption leaked CJK for ${room.id}: ${enCaption}`);
+    assert.ok(jaCaption !== caption, `JA caption did not localize for ${room.id}: ${jaCaption}`);
+    assert.ok(hansCaption.length > 0);
+    assert.ok(
+      enCaption.includes(getLocalizedPlaque(room.id, 'en')),
+      `EN caption missing plaque for ${room.id}`,
+    );
   }
 });
 

@@ -683,7 +683,15 @@ export function loadSavedCampaignPatch(): Partial<GameState> | null {
     if (candidate.campaignObjects !== undefined && (typeof candidate.campaignObjects !== 'object' || candidate.campaignObjects === null)) {
       return null;
     }
-    return parsed as Partial<GameState>;
+    const patch = parsed as Partial<GameState>;
+    // Coerce elapsedSeconds to a finite non-negative integer; drop a malformed value.
+    const rawElapsed = candidate.elapsedSeconds;
+    if (typeof rawElapsed === 'number' && Number.isFinite(rawElapsed) && rawElapsed >= 0) {
+      patch.elapsedSeconds = Math.floor(rawElapsed);
+    } else {
+      delete patch.elapsedSeconds;
+    }
+    return patch;
   } catch {
     return null;
   }

@@ -14,6 +14,7 @@ import {
   UiKey,
 } from './i18n';
 import { RoomId } from './types';
+import { PLAQUES_EN, PLAQUES_JA } from './i18nData';
 
 function extractPlaceholders(template: string): string[] {
   const matches = template.match(/\{[a-zA-Z0-9_]+\}/g) ?? [];
@@ -80,5 +81,15 @@ test('all 7 chapters, 47 rooms, and 6 collectibles localize cleanly across all 4
       assert.ok(loc.name.trim().length > 0, `${lang} collectible ${cid} name empty`);
       assert.ok(loc.loreText.trim().length > 0, `${lang} collectible ${cid} lore empty`);
     }
+  }
+});
+
+test('plaque EN/JA tables cover exactly the 47 campaign rooms with no orphan keys', () => {
+  const roomIds = Object.keys(CAMPAIGN_ROOMS).sort();
+  assert.deepEqual(Object.keys(PLAQUES_EN).sort(), roomIds);
+  assert.deepEqual(Object.keys(PLAQUES_JA).sort(), roomIds);
+  for (const id of roomIds as RoomId[]) {
+    assert.ok(PLAQUES_EN[id].trim().length > 0, `EN plaque empty for ${id}`);
+    assert.ok(PLAQUES_JA[id].trim().length > 0, `JA plaque empty for ${id}`);
   }
 });

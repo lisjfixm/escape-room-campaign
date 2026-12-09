@@ -93,3 +93,39 @@ test('loadSavedCampaignPatch: returns null when localStorage is unavailable', ()
 test('save storage key does not collide with settings storage key', () => {
   assert.notEqual(SAVE_STORAGE_KEY, 'prison_escape_v7_settings');
 });
+
+test('loadSavedCampaignPatch: coerces elapsedSeconds to a finite non-negative integer', () => {
+  const originalWindow = (globalThis as { window?: unknown }).window;
+  const makeStorage = (raw: string) => ({
+    getItem: () => raw,
+    setItem: () => {},
+    removeItem: () => {},
+  });
+  try {
+    const valid = JSON.stringify({
+      currentRoom: 'room_10_well',
+      elapsedSeconds: 128.9,
+    });
+    (globalThis as { window?: unknown }).window = { localStorage: makeStorage(valid) };
+    const ok = loadSavedCampaignPatch();
+    assert.ok(ok);
+    assert.equal(ok?.elapsedSeconds, 128);
+
+    const malformed = JSON.stringify({
+      currentRoom: 'room_10_well',
+      elapsedSeconds: 'not-a-number',
+    });
+    (globalThis as { window?: unknown }).window = { localStorage: makeStorage(malformed) };
+    const bad = loadSavedCampaignPatch();
+    assert.ok(bad);
+    assert.equal(bad?.elapsedSeconds, undefined);
+
+    const negative = JSON.stringify({ currentRoom: 'room_10_well', elapsedSeconds: -7 });
+    (globalThis as { window?: unknown }).window = { localStorage: makeStorage(negative) };
+    const neg = loadSavedCampaignPatch();
+    assert.ok(neg);
+    assert.equal(neg?.elapsedSeconds, undefined);
+  } finally {
+    (globalThis as { window?: unknown }).window = originalWindow;
+  }
+});

@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CAMPAIGN_LEVELS,
   CAMPAIGN_ROOMS,
@@ -143,7 +143,7 @@ export const VintageCampaignMap: React.FC<VintageCampaignMapProps> = ({
     });
   }, []);
 
-  const handleWheel = useCallback((e: React.WheelEvent<SVGSVGElement>) => {
+  const handleWheel = useCallback((e: WheelEvent) => {
     e.preventDefault();
     const factor = e.deltaY > 0 ? 1.14 : 0.88;
     const svg = svgRef.current;
@@ -166,6 +166,15 @@ export const VintageCampaignMap: React.FC<VintageCampaignMapProps> = ({
       });
     });
   }, []);
+
+  // Native non-passive wheel listener so preventDefault works (React attaches
+  // onWheel as passive at the root); keeps the modal from scrolling while zooming the map.
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    svg.addEventListener('wheel', handleWheel, { passive: false });
+    return () => svg.removeEventListener('wheel', handleWheel);
+  }, [handleWheel]);
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent<SVGSVGElement>) => {
@@ -281,7 +290,7 @@ export const VintageCampaignMap: React.FC<VintageCampaignMapProps> = ({
               aria-label={t('map.zoomInAria')}
               title={t('map.zoomInAria')}
               onClick={() => handleZoom(0.78)}
-              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:w-8 sm:h-8 flex items-center justify-center hover:bg-[#282e2a] text-[#e5decb] cursor-pointer transition-colors"
+              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:w-8 sm:h-8 flex items-center justify-center hover:bg-[#282e2a] text-[#e5decb] cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-[#d9b26f] focus-visible:outline-offset-2"
             >
               <PlusGlyphIcon className="w-3.5 h-3.5" />
             </button>
@@ -290,14 +299,14 @@ export const VintageCampaignMap: React.FC<VintageCampaignMapProps> = ({
               aria-label={t('map.zoomOutAria')}
               title={t('map.zoomOutAria')}
               onClick={() => handleZoom(1.28)}
-              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:w-8 sm:h-8 flex items-center justify-center hover:bg-[#282e2a] text-[#e5decb] cursor-pointer transition-colors"
+              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:w-8 sm:h-8 flex items-center justify-center hover:bg-[#282e2a] text-[#e5decb] cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-[#d9b26f] focus-visible:outline-offset-2"
             >
               <MinusGlyphIcon className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
               onClick={() => handleFocusChapter('ALL')}
-              className="min-h-[44px] sm:min-h-0 sm:h-8 px-2.5 text-xs hover:bg-[#282e2a] text-[#dcd6c6] cursor-pointer whitespace-nowrap transition-colors"
+              className="min-h-[44px] sm:min-h-0 sm:h-8 px-2.5 text-xs hover:bg-[#282e2a] text-[#dcd6c6] cursor-pointer whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-[#d9b26f] focus-visible:outline-offset-2"
             >
               {t('map.resetBtn')}
             </button>
@@ -315,7 +324,6 @@ export const VintageCampaignMap: React.FC<VintageCampaignMapProps> = ({
           }`}
           role="img"
           aria-label={t('map.svgAria')}
-          onWheel={handleWheel}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}

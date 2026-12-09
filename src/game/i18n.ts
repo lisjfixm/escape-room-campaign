@@ -24,6 +24,8 @@ import {
   LocalizedItemEntry,
   LocalizedLevelEntry,
   LocalizedRoomEntry,
+  PLAQUES_EN,
+  PLAQUES_JA,
   ROOMS_EN,
   ROOMS_JA,
 } from './i18nData';
@@ -1115,6 +1117,21 @@ export function getLocalizedRoom(roomId: RoomId, lang: LanguageCode): LocalizedR
   };
 }
 
+/**
+ * Localizes a room's wall plaque UI text for the inspection overlay.
+ * en / ja resolve against the dedicated plaque tables; zh-Hans converts from
+ * the Traditional source; zh-Hant returns the source verbatim. A missing entry
+ * falls back to the original Traditional text instead of an empty string.
+ */
+export function getLocalizedPlaque(roomId: RoomId, lang: LanguageCode): string {
+  const base = CAMPAIGN_ROOMS[roomId];
+  const original = base?.wallPlaqueText ?? '';
+  if (lang === 'en') return PLAQUES_EN[roomId] ?? original;
+  if (lang === 'ja') return PLAQUES_JA[roomId] ?? original;
+  if (lang === 'zh-Hans') return toSimplifiedChinese(original);
+  return original;
+}
+
 export function getLocalizedItem(itemId: ItemId, lang: LanguageCode): LocalizedItemEntry {
   const base = ITEM_META[itemId];
   if (lang === 'en') return L1_ITEMS_EN[itemId];
@@ -1301,9 +1318,10 @@ export function localizeDynamicText(text: string, lang: LanguageCode): string {
   );
   if (plaqueCaptionRoom) {
     const locRoom = getLocalizedRoom(plaqueCaptionRoom.id, lang);
+    const locPlaque = getLocalizedPlaque(plaqueCaptionRoom.id, lang);
     return lang === 'en'
-      ? `${plaqueCaptionRoom.wallPlaqueText} — ${locRoom.role}`
-      : `${plaqueCaptionRoom.wallPlaqueText}——${locRoom.role}`;
+      ? `${locPlaque} — ${locRoom.role}`
+      : `${locPlaque}——${locRoom.role}`;
   }
 
   // 5. Collectibles & Hidden Archive pedestals
