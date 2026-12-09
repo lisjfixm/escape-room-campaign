@@ -90,14 +90,14 @@ export const ChapterSelectModal: React.FC<ChapterSelectModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-40 flex items-center justify-center bg-black/82 p-3 sm:p-5"
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('chapters.dialogAria')}
       onClick={onClose}
     >
       <div
         ref={dialogRef}
         tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('chapters.dialogAria')}
         data-testid="chapter-select-modal"
         onClick={(e) => e.stopPropagation()}
         className="relative w-full max-w-5xl max-h-[90dvh] flex flex-col archival-plate-brass text-[#f0eadc] overflow-hidden focus:outline-none"

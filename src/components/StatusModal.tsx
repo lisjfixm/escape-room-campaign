@@ -70,13 +70,13 @@ export const StatusModal: React.FC<StatusModalProps> = ({
     return (
       <div
         className="fixed inset-0 z-30 flex items-center justify-center bg-black/82 p-4"
-        role="dialog"
-        aria-modal="true"
-        aria-label={t('status.pauseDialogAria')}
       >
         <div
           ref={dialogRef}
           tabIndex={-1}
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('status.pauseDialogAria')}
           className="relative w-full max-w-lg max-h-[92dvh] overflow-y-auto prison-scroll archival-plate p-5 sm:p-6 text-[#eee8da] focus:outline-none"
         >
           <CornerBrackets size={11} color="#c29b57" rivets inset={4} />
@@ -370,13 +370,13 @@ export const StatusModal: React.FC<StatusModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-30 flex items-center justify-center bg-black/86 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label={copy.title}
     >
       <div
         ref={dialogRef}
         tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label={copy.title}
         className={`relative w-full max-w-lg max-h-[88dvh] overflow-y-auto prison-scroll p-6 sm:p-8 text-[#f0eadc] focus:outline-none ${
           endingType === 'true' ? 'archival-plate-brass' : 'archival-plate'
         }`}

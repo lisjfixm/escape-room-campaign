@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MaterialLibrary } from './materials';
+import { getInvisibleHitMaterial } from './roomHelpers';
 import { createBeveledPanel, createSlattedCrate } from './propKit';
 import { createVolumetricCone } from './fxKit';
 import { CollectibleMeta } from '../game/campaignData';
@@ -44,7 +45,7 @@ export function createValveWheelRig(mats: MaterialLibrary): AnimatedValveRig {
 
   const hitBox = new THREE.Mesh(
     new THREE.BoxGeometry(0.46, 0.46, 0.3),
-    new THREE.MeshBasicMaterial({ visible: false }),
+    getInvisibleHitMaterial(),
   );
   hitBox.position.z = 0.12;
   group.add(hitBox);
@@ -101,7 +102,7 @@ export function createBreakerBoxRig(
 
   const hitBox = new THREE.Mesh(
     new THREE.BoxGeometry(0.56, 0.56, 0.34),
-    new THREE.MeshBasicMaterial({ visible: false }),
+    getInvisibleHitMaterial(),
   );
   hitBox.position.z = 0.14;
   group.add(hitBox);
@@ -206,7 +207,7 @@ export function createStashContainerRig(
   const hitH = kind === 'locker' || kind === 'cabinet' ? 1.4 : 0.95;
   const hitBox = new THREE.Mesh(
     new THREE.BoxGeometry(0.92, hitH, 0.76),
-    new THREE.MeshBasicMaterial({ visible: false }),
+    getInvisibleHitMaterial(),
   );
   hitBox.position.y = hitH / 2;
   group.add(hitBox);
@@ -271,7 +272,7 @@ export function createCollectiblePedestalRig(
 
   const hitBox = new THREE.Mesh(
     new THREE.BoxGeometry(0.68, 1.45, 0.68),
-    new THREE.MeshBasicMaterial({ visible: false }),
+    getInvisibleHitMaterial(),
   );
   hitBox.position.y = 0.72;
   group.add(hitBox);

@@ -10,6 +10,7 @@ import {
   disposeRoomGeometries,
   registerInspectable,
   registerInteractable,
+  getInvisibleHitMaterial,
 } from '../roomHelpers';
 import {
   addArchitecturalTrim,
@@ -300,7 +301,7 @@ export function buildRoom05Gate(
   }
   const gateHit = new THREE.Mesh(
     new THREE.BoxGeometry(1.05, 2.1, 0.35),
-    new THREE.MeshBasicMaterial({ visible: false }),
+    getInvisibleHitMaterial(),
   );
   gateHit.position.y = 1.05;
   mainGateGroup.add(gateHit);
@@ -374,7 +375,7 @@ export function buildRoom05Gate(
 
   const gearsInspectHit = new THREE.Mesh(
     new THREE.BoxGeometry(0.68, 0.44, 0.14),
-    new THREE.MeshBasicMaterial({ visible: false }),
+    getInvisibleHitMaterial(),
   );
   gearsInspectHit.position.set(-0.14, 0.29, 0.07);
   mechWall.add(gearsInspectHit);

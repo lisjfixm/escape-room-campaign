@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { MaterialLibrary } from './materials';
 import { computeRolledMatPoint } from '../game/rollingMatMath';
+import { getInvisibleHitMaterial } from './roomHelpers';
 
 /**
  * Creates a cinematic Fresnel-edge-softened volumetric light cone (dusty god-ray shaft).
@@ -157,7 +158,7 @@ export function createRollingStrawMat(
   // Dedicated invisible click hitbox covering the laid mat footprint (shrinks to roll when rolled)
   const hitBox = new THREE.Mesh(
     new THREE.BoxGeometry(width, 0.08, length),
-    new THREE.MeshBasicMaterial({ visible: false }),
+    getInvisibleHitMaterial(),
   );
   hitBox.position.set(0, 0.04, 0);
   mesh.add(hitBox);

@@ -5,6 +5,9 @@ function getVisibleFocusableElements(container: HTMLElement): HTMLElement[] {
   const nodes = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
   return nodes.filter((el) => {
     if (el.getAttribute('aria-hidden') === 'true') return false;
+    // Roving-tab controls (tabIndex = -1) are skipped by native Tab; exclude them
+    // so the trap's wrap-around index stays aligned with the real tab order.
+    if (el.tabIndex === -1) return false;
     const style = window.getComputedStyle(el);
     if (style.display === 'none' || style.visibility === 'hidden') return false;
     return true;

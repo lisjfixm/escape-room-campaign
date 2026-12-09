@@ -60,6 +60,7 @@ import {
   disposeRoomGeometries,
   registerInspectable,
   registerInteractable,
+  getInvisibleHitMaterial,
 } from '../roomHelpers';
 import { BuiltRoom, InteractableTarget } from './types';
 import { cardinalOutwardNormal, DoorOpeningSpec } from '../../game/roomConnection';
@@ -995,7 +996,7 @@ export function buildCampaignRoom(
     noteStand.add(paper);
     const paperHit = new THREE.Mesh(
       new THREE.BoxGeometry(0.46, 0.26, 0.42),
-      new THREE.MeshBasicMaterial({ visible: false }),
+      getInvisibleHitMaterial(),
     );
     paperHit.position.set(0, standH + 0.08, 0);
     noteStand.add(paperHit);
@@ -1070,7 +1071,7 @@ export function buildCampaignRoom(
       consoleGrp.add(topBook);
       const hit = new THREE.Mesh(
         new THREE.BoxGeometry(0.85, 1.35, 0.85),
-        new THREE.MeshBasicMaterial({ visible: false }),
+        getInvisibleHitMaterial(),
       );
       hit.position.y = 0.68;
       consoleGrp.add(hit);
@@ -1095,7 +1096,7 @@ export function buildCampaignRoom(
       group.add(keypadMesh);
       const hit = new THREE.Mesh(
         new THREE.BoxGeometry(0.28, 0.48, 0.38),
-        new THREE.MeshBasicMaterial({ visible: false }),
+        getInvisibleHitMaterial(),
       );
       hit.position.set(mx - 0.06, 1.38, mz);
       group.add(hit);
@@ -1118,7 +1119,7 @@ export function buildCampaignRoom(
       hoistMesh.add(chain);
       const hit = new THREE.Mesh(
         new THREE.BoxGeometry(1.15, 1.15, 0.95),
-        new THREE.MeshBasicMaterial({ visible: false }),
+        getInvisibleHitMaterial(),
       );
       hit.position.y = 1.55;
       hoistMesh.add(hit);

@@ -74,7 +74,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
                 e.currentTarget.blur();
                 onToggleBgm();
               }}
-              className={`relative min-w-[44px] min-h-[44px] px-2.5 flex items-center justify-center gap-1.5 text-xs cursor-pointer ${
+              className={`relative min-w-[44px] min-h-[44px] px-2.5 flex items-center justify-center gap-1.5 text-xs cursor-pointer focus-visible:outline-2 focus-visible:outline-[#d9b26f] focus-visible:outline-offset-2 ${
                 bgmEnabled
                   ? 'archival-btn text-[#ebe4d4]'
                   : 'archival-well text-[#8d887c] hover:text-[#cbc4b4]'
@@ -99,7 +99,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
                 e.currentTarget.blur();
                 onToggleSfx();
               }}
-              className={`relative min-w-[44px] min-h-[44px] px-2.5 flex items-center justify-center gap-1.5 text-xs cursor-pointer ${
+              className={`relative min-w-[44px] min-h-[44px] px-2.5 flex items-center justify-center gap-1.5 text-xs cursor-pointer focus-visible:outline-2 focus-visible:outline-[#d9b26f] focus-visible:outline-offset-2 ${
                 sfxEnabled
                   ? 'archival-btn text-[#ebe4d4]'
                   : 'archival-well text-[#8d887c] hover:text-[#cbc4b4]'

@@ -569,6 +569,7 @@ export default function App() {
   }, []);
 
   const handleJumpRoom = useCallback((roomId: RoomId) => {
+    if (!CAMPAIGN_ROOMS[roomId]) return;
     document.body.dataset.state = 'playing';
     audioRef.current?.startAmbience();
     const co = stateRef.current.campaignObjects;
@@ -603,6 +604,7 @@ export default function App() {
   }, []);
 
   const handleContinueNextLevel = useCallback((nextRoom: RoomId) => {
+    if (!CAMPAIGN_ROOMS[nextRoom]) return;
     document.body.dataset.state = 'playing';
     audioRef.current?.startAmbience();
     audioRef.current?.play('metal_open');
@@ -749,7 +751,7 @@ export default function App() {
         toggleAutoPlay();
       } else if (e.code === 'KeyH' && !e.repeat) {
         setDockCollapsed((v) => !v);
-      } else if (e.key >= '1' && e.key <= '9' && !s.activeModal) {
+      } else if (e.key >= '1' && e.key <= '9' && !e.repeat && !s.activeModal) {
         const idx = Number(e.key) - 1;
         if (idx < s.inventory.length) {
           const id = s.inventory[idx];

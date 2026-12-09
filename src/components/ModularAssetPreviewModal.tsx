@@ -167,6 +167,12 @@ export const ModularAssetPreviewModal: React.FC<ModularAssetPreviewModalProps> =
         renderer.domElement.releasePointerCapture(e.pointerId);
       }
     };
+    const onPointerCancel = (e: PointerEvent) => {
+      dragging = false;
+      if (renderer.domElement.hasPointerCapture(e.pointerId)) {
+        renderer.domElement.releasePointerCapture(e.pointerId);
+      }
+    };
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       orbitRef.current.distance = Math.max(
@@ -188,6 +194,7 @@ export const ModularAssetPreviewModal: React.FC<ModularAssetPreviewModalProps> =
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
+    renderer.domElement.addEventListener('pointercancel', onPointerCancel);
     renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
     renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
@@ -196,6 +203,7 @@ export const ModularAssetPreviewModal: React.FC<ModularAssetPreviewModalProps> =
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('pointercancel', onPointerCancel);
       renderer.domElement.removeEventListener('wheel', onWheel);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);

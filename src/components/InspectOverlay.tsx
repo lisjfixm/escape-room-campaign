@@ -19,6 +19,7 @@ export const InspectOverlay: React.FC<InspectOverlayProps> = ({
   const { mode, spec } = inspectView;
   const isLeaving = mode === 'exiting';
   const pinchDistRef = useRef<number | null>(null);
+  const returnBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     if (e.touches.length === 2) {
@@ -47,10 +48,18 @@ export const InspectOverlay: React.FC<InspectOverlayProps> = ({
     }
   };
 
+  const handleTouchCancel = () => {
+    pinchDistRef.current = null;
+  };
+
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     if (!onZoom) return;
     onZoom(e.deltaY > 0 ? 3 : -3);
   };
+
+  useEffect(() => {
+    if (!isLeaving) returnBtnRef.current?.focus({ preventScroll: true });
+  }, [isLeaving]);
 
   useEffect(() => {
     if (!onZoom) return;
@@ -78,6 +87,7 @@ export const InspectOverlay: React.FC<InspectOverlayProps> = ({
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchCancel}
       onWheel={handleWheel}
       className={`fixed inset-0 z-20 pointer-events-auto select-none touch-none transition-opacity duration-300 ${
         isLeaving ? 'opacity-0' : 'opacity-100'
@@ -135,6 +145,7 @@ export const InspectOverlay: React.FC<InspectOverlayProps> = ({
       {/* Top-Right Prominent Brass-Framed Return Button */}
       <div className="fixed top-4 right-4 sm:top-6 sm:right-7 pointer-events-auto">
         <button
+          ref={returnBtnRef}
           type="button"
           data-testid="inspect-return-btn"
           aria-label={t('inspect.returnAria')}

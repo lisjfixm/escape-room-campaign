@@ -143,13 +143,13 @@ export const InspectModal: React.FC<InspectModalProps> = ({
     return (
       <div
         className="fixed inset-0 z-40 flex items-center justify-center bg-black/82 p-4"
-        role="dialog"
-        aria-modal="true"
-        aria-label={clue.title}
       >
         <div
           ref={dialogRef}
           tabIndex={-1}
+          role="dialog"
+          aria-modal="true"
+          aria-label={clue.title}
           className="relative w-full max-w-lg max-h-[88dvh] overflow-y-auto prison-scroll archival-plate-brass text-[#ece5d5] p-5 sm:p-6 focus:outline-none"
         >
           <CornerBrackets size={11} color="#cfa359" rivets inset={4} />
@@ -224,13 +224,13 @@ export const InspectModal: React.FC<InspectModalProps> = ({
     return (
       <div
         className="fixed inset-0 z-40 flex items-center justify-center bg-black/82 p-4"
-        role="dialog"
-        aria-modal="true"
-        aria-label={locTitle}
       >
         <div
           ref={dialogRef}
           tabIndex={-1}
+          role="dialog"
+          aria-modal="true"
+          aria-label={locTitle}
           className="relative w-full max-w-lg max-h-[88dvh] overflow-y-auto prison-scroll archival-plate-brass text-[#ece5d5] p-5 sm:p-6 focus:outline-none"
         >
           <CornerBrackets size={11} color="#cfa359" rivets inset={4} />
@@ -336,13 +336,13 @@ export const InspectModal: React.FC<InspectModalProps> = ({
     return (
       <div
         className="fixed inset-0 z-40 flex items-center justify-center bg-black/82 p-4"
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
       >
         <div
           ref={dialogRef}
           tabIndex={-1}
+          role="dialog"
+          aria-modal="true"
+          aria-label={title}
           className="relative w-full max-w-sm max-h-[88dvh] overflow-y-auto prison-scroll archival-plate-brass p-5 sm:p-6 text-[#eee8da] focus:outline-none"
         >
           {/* 4 Slotted Brass Fastener Screws */}
@@ -373,12 +373,14 @@ export const InspectModal: React.FC<InspectModalProps> = ({
           <div
             key={keypadShakeKey}
             data-testid="keypad-lcd"
+            aria-describedby="keypad-error-msg"
             className={`archival-lcd p-3.5 flex flex-col gap-2 ${
               keypadErrorMsg ? 'border-[#9e3e32] animate-archival-shake' : ''
             }`}
           >
             <div className="flex items-center justify-between text-[11px] gap-2">
               <span
+                id="keypad-error-msg"
                 className={`tracking-wide truncate ${
                   keypadErrorMsg ? 'text-[#e89585] font-medium' : 'text-[#96a399]'
                 }`}
@@ -497,13 +499,13 @@ export const InspectModal: React.FC<InspectModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-40 flex items-center justify-center bg-black/84 p-3 sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('modal.notebookAria')}
     >
       <div
         ref={dialogRef}
         tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('modal.notebookAria')}
         className={`relative w-full max-h-[92dvh] flex flex-col archival-plate text-[#eae4d6] transition-[max-width] duration-150 focus:outline-none ${
           activeTab === 'map' || activeTab === 'production' ? 'max-w-6xl' : 'max-w-4xl'
         }`}

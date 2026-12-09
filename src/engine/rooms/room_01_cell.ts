@@ -9,6 +9,7 @@ import {
   disposeRoomGeometries,
   registerInspectable,
   registerInteractable,
+  getInvisibleHitMaterial,
 } from '../roomHelpers';
 import {
   addArchitecturalTrim,
@@ -377,7 +378,7 @@ export function buildRoom01Cell(
 
   const hookHit = new THREE.Mesh(
     new THREE.BoxGeometry(0.28, 0.22, 0.22),
-    new THREE.MeshBasicMaterial({ visible: false }),
+    getInvisibleHitMaterial(),
   );
   hookHit.position.set(0, 0, -0.06);
   crackGroup.add(hookHit);
@@ -447,7 +448,7 @@ export function buildRoom01Cell(
 
   const mealSlotHit = new THREE.Mesh(
     new THREE.BoxGeometry(0.36, 0.28, 0.18),
-    new THREE.MeshBasicMaterial({ visible: false }),
+    getInvisibleHitMaterial(),
   );
   mealSlotGroup.add(mealSlotHit);
   group.add(mealSlotGroup);

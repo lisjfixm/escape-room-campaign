@@ -8,6 +8,7 @@ import {
   disposeRoomGeometries,
   registerInspectable,
   registerInteractable,
+  getInvisibleHitMaterial,
 } from '../roomHelpers';
 import {
   addFloorPuddle,
@@ -339,7 +340,7 @@ export function buildRoom04Yard(
 
   const fenceHit = new THREE.Mesh(
     new THREE.BoxGeometry(1.85, 2.6, 0.4),
-    new THREE.MeshBasicMaterial({ visible: false }),
+    getInvisibleHitMaterial(),
   );
   fenceHit.position.y = 1.3;
   fenceSection.add(fenceHit);
@@ -363,7 +364,7 @@ export function buildRoom04Yard(
 
   const climbHit = new THREE.Mesh(
     new THREE.BoxGeometry(1.2, 2.4, 0.4),
-    new THREE.MeshBasicMaterial({ visible: false }),
+    getInvisibleHitMaterial(),
   );
   climbHit.position.y = 1.2;
   climbGroup.add(climbHit);
@@ -401,7 +402,7 @@ export function buildRoom04Yard(
 
   const breakerHit = new THREE.Mesh(
     new THREE.BoxGeometry(0.45, 0.65, 0.6),
-    new THREE.MeshBasicMaterial({ visible: false }),
+    getInvisibleHitMaterial(),
   );
   breakerGroup.add(breakerHit);
   registerInteractable(interactables, breakerHit, 'breaker', '高壓電網斷電箱（閘刀）', {
@@ -626,7 +627,7 @@ export function buildRoom04Yard(
   group.add(benchGroup);
   const benchHit = new THREE.Mesh(
     new THREE.BoxGeometry(1.66, 0.86, 0.56),
-    new THREE.MeshBasicMaterial({ visible: false }),
+    getInvisibleHitMaterial(),
   );
   benchHit.position.set(0, 0.45, 0);
   benchGroup.add(benchHit);
@@ -661,7 +662,7 @@ export function buildRoom04Yard(
   lampPoleGroup.add(deadHood);
   const lampPoleHit = new THREE.Mesh(
     new THREE.CylinderGeometry(0.24, 0.24, 4.5, 8),
-    new THREE.MeshBasicMaterial({ visible: false }),
+    getInvisibleHitMaterial(),
   );
   lampPoleHit.position.y = 2.25;
   lampPoleGroup.add(lampPoleHit);
@@ -728,7 +729,7 @@ export function buildRoom04Yard(
   }
   const crateInspectHit = new THREE.Mesh(
     new THREE.BoxGeometry(0.75, 0.52, 0.62),
-    new THREE.MeshBasicMaterial({ visible: false }),
+    getInvisibleHitMaterial(),
   );
   crateInspectHit.position.set(0, 0.26, 0);
   junkGroup.add(crateInspectHit);
@@ -787,7 +788,7 @@ export function buildRoom04Yard(
 
   const weedsHit = new THREE.Mesh(
     new THREE.BoxGeometry(0.65, 0.35, 0.55),
-    new THREE.MeshBasicMaterial({ visible: false }),
+    getInvisibleHitMaterial(),
   );
   weedsHit.name = 'inspect_weeds';
   weedsHit.position.set(-3.2, 0.16, -3.65);

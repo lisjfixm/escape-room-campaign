@@ -9,6 +9,7 @@ import {
   disposeRoomGeometries,
   registerInspectable,
   registerInteractable,
+  getInvisibleHitMaterial,
 } from '../roomHelpers';
 import {
   addArchitecturalTrim,
@@ -120,7 +121,7 @@ export function buildRoom02Corridor(
   // Close-up inspect hitbox on overhead ceiling beams, gas pipe & conduit cables (inspect_pipe)
   const pipeInspectHit = new THREE.Mesh(
     new THREE.BoxGeometry(0.55, 0.45, 2.2),
-    new THREE.MeshBasicMaterial({ visible: false }),
+    getInvisibleHitMaterial(),
   );
   pipeInspectHit.position.set(1.12, H - 0.24, -0.5);
   group.add(pipeInspectHit);
@@ -467,7 +468,7 @@ export function buildRoom02Corridor(
 
   const padlockHit = new THREE.Mesh(
     new THREE.BoxGeometry(0.72, 0.56, 0.18),
-    new THREE.MeshBasicMaterial({ visible: false }),
+    getInvisibleHitMaterial(),
   );
   keyBoardGroup.add(padlockHit);
   registerInteractable(interactables, padlockHit, 'board_padlock', '鑰匙板掛鎖與值班室鑰匙', {
@@ -541,7 +542,7 @@ export function buildRoom02Corridor(
   }
   const ropeHit = new THREE.Mesh(
     new THREE.BoxGeometry(0.16, 0.28, 0.28),
-    new THREE.MeshBasicMaterial({ visible: false }),
+    getInvisibleHitMaterial(),
   );
   ropeHit.position.set(0.08, -0.06, 0);
   ropeMesh.add(ropeHit);

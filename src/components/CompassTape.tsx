@@ -39,6 +39,7 @@ export const CompassTape: React.FC<CompassTapeProps> = ({ bearingDeg }) => {
       data-testid="hud-compass-tape"
       data-bearing={rounded}
       data-cardinal={cardinal}
+      role="img"
       aria-label={t('compass.aria', {
         cardinal: t(CARDINAL_KEY[cardinal]),
         deg: String(rounded).padStart(3, '0'),

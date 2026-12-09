@@ -308,7 +308,7 @@ export function createBarredDoor(
   // Dedicated click hitbox across the doorway
   const hitBox = new THREE.Mesh(
     new THREE.BoxGeometry(doorW, doorH, 0.24),
-    new THREE.MeshBasicMaterial({ visible: false }),
+    getInvisibleHitMaterial(),
   );
   hitBox.position.set(leafW / 2, doorH / 2, 0);
   doorPivot.add(hitBox);
@@ -432,12 +432,25 @@ export function createKeyModel(
   // Invisible click pad so pickups are effortless to target
   const pad = new THREE.Mesh(
     new THREE.BoxGeometry(0.18, 0.08, 0.12),
-    new THREE.MeshBasicMaterial({ visible: false }),
+    getInvisibleHitMaterial(),
   );
   pad.position.y = 0.02;
   g.add(pad);
   void mats;
   return g;
+}
+
+/**
+ * Shared invisible hitbox material reused by every click-target proxy mesh.
+ * It is intentionally kept alive across room disposal and must NOT be pushed into a room's
+ * `extraMats` (that list disposes per-room owned materials on teardown).
+ */
+let _invisibleHitMat: THREE.MeshBasicMaterial | null = null;
+export function getInvisibleHitMaterial(): THREE.MeshBasicMaterial {
+  if (!_invisibleHitMat) {
+    _invisibleHitMat = new THREE.MeshBasicMaterial({ visible: false });
+  }
+  return _invisibleHitMat;
 }
 
 /**

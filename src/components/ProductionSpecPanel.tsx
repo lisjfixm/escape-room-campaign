@@ -195,7 +195,7 @@ export const ProductionSpecPanel: React.FC<ProductionSpecPanelProps> = ({
   };
 
   return (
-    <div className="flex flex-col gap-4" data-testid="production-spec-panel">
+    <div className="flex flex-col gap-4" data-testid="production-spec-panel" id="spec-subtab-panel">
       {/* Top World-Scale & Data Continuity Strip */}
       <div className="relative p-3.5 sm:p-4 archival-plate flex flex-col gap-3">
         <CornerBrackets size={9} color="#9e7f48" inset={3} />
@@ -293,6 +293,7 @@ export const ProductionSpecPanel: React.FC<ProductionSpecPanelProps> = ({
                 type="button"
                 role="tab"
                 aria-selected={active}
+                aria-controls="spec-subtab-panel"
                 tabIndex={active ? 0 : -1}
                 data-testid={`spec-subtab-${tabItem.id}`}
                 onClick={() => setSubTab(tabItem.id)}
@@ -562,6 +563,7 @@ export const ProductionSpecPanel: React.FC<ProductionSpecPanelProps> = ({
                           <button
                             type="button"
                             data-testid={`audition-track-${track.id}`}
+                            aria-pressed={isAuditioning}
                             onClick={() => {
                               setActiveAuditionId(`track:${track.id}`);
                               onAuditionMusicTrack(track.id);
@@ -620,6 +622,7 @@ export const ProductionSpecPanel: React.FC<ProductionSpecPanelProps> = ({
                           <button
                             type="button"
                             data-testid={`audition-bed-${bed.id}`}
+                            aria-pressed={isAuditioning}
                             onClick={() => {
                               setActiveAuditionId(`bed:${bed.id}`);
                               onAuditionAmbienceBed(bed.runtimePresetId);
@@ -689,6 +692,7 @@ export const ProductionSpecPanel: React.FC<ProductionSpecPanelProps> = ({
                     {onAuditionSfx && (
                       <button
                         type="button"
+                        aria-pressed={activeAuditionId === `sfx:${sfx.runtimeSfxId}`}
                         onClick={() => {
                           setActiveAuditionId(`sfx:${sfx.runtimeSfxId}`);
                           onAuditionSfx(sfx.runtimeSfxId);

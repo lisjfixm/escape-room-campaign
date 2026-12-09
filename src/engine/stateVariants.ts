@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MaterialLibrary } from './materials';
+import { getInvisibleHitMaterial } from './roomHelpers';
 import { createBeveledPanel, createRustedDrum, createSlattedCrate } from './propKit';
 import { AmbientPickupDef, HiddenNicheDef } from '../game/v7Reinforcement';
 import { createDoorHardwareAssembly, MODULAR_DOOR_CLEARANCE_M } from './modular3dKit';
@@ -21,7 +22,7 @@ export interface IndependentStateVariantRig {
 function makeHitBox(w: number, h: number, d: number, yCenter: number): THREE.Mesh {
   const m = new THREE.Mesh(
     new THREE.BoxGeometry(w, h, d),
-    new THREE.MeshBasicMaterial({ visible: false }),
+    getInvisibleHitMaterial(),
   );
   m.position.y = yCenter;
   return m;

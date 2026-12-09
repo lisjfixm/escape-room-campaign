@@ -66,6 +66,7 @@ export const VintageCampaignMap: React.FC<VintageCampaignMapProps> = ({
   const [selectedRoom, setSelectedRoom] = useState<RoomId>(state.currentRoom);
   const [hoveredRoom, setHoveredRoom] = useState<RoomId | null>(null);
   const [focusedRoom, setFocusedRoom] = useState<RoomId | null>(null);
+  const [focusedCartouche, setFocusedCartouche] = useState<LevelId | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -676,9 +677,36 @@ export const VintageCampaignMap: React.FC<VintageCampaignMapProps> = ({
                 <g
                   key={ch.levelId}
                   transform={`translate(${ch.x}, ${ch.y})`}
-                  className="cursor-pointer"
+                  role="button"
+                  tabIndex={0}
+                  aria-label={t('title.chapterRomanAria', {
+                    roman: CHAPTER_NUMERALS[lang][ch.levelId],
+                    level: chLoc.cartoucheTitle,
+                  })}
+                  className="cursor-pointer focus:outline-none"
+                  onFocus={() => setFocusedCartouche(ch.levelId)}
+                  onBlur={() => setFocusedCartouche((prev) => (prev === ch.levelId ? null : prev))}
                   onClick={() => handleFocusChapter(ch.levelId)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleFocusChapter(ch.levelId);
+                    }
+                  }}
                 >
+                  {focusedCartouche === ch.levelId && (
+                    <rect
+                      x={-70}
+                      y={-13}
+                      width={140}
+                      height={36}
+                      rx={4}
+                      fill="none"
+                      stroke="#f5d98a"
+                      strokeWidth={1.6}
+                      strokeDasharray="4 2.5"
+                    />
+                  )}
                   <text
                     x="0"
                     y="0"

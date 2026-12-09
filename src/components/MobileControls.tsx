@@ -115,6 +115,40 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
     onVirtualMove(0, 0);
   };
 
+  const setVector = (nx: number, ny: number) => {
+    const clampedX = Math.max(-1, Math.min(1, nx));
+    const clampedY = Math.max(-1, Math.min(1, ny));
+    setKnobPos({ x: clampedX * STICK_MAX_OFFSET, y: -clampedY * STICK_MAX_OFFSET });
+    const mag = Math.hypot(clampedX, clampedY);
+    const deadzone = 0.14;
+    if (mag < deadzone) {
+      onVirtualMove(0, 0);
+    } else {
+      onVirtualMove(clampedY, clampedX);
+    }
+  };
+
+  const handleStickKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (disabled || isHidingInCloset) return;
+    const step = 0.28;
+    let nx = 0;
+    let ny = 0;
+    if (e.key === 'ArrowUp') ny = 1;
+    else if (e.key === 'ArrowDown') ny = -1;
+    else if (e.key === 'ArrowLeft') nx = -1;
+    else if (e.key === 'ArrowRight') nx = 1;
+    else return;
+    e.preventDefault();
+    setDragging(true);
+    setVector(nx * step, ny * step);
+  };
+
+  const handleStickKeyUp = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+    e.preventDefault();
+    resetStick();
+  };
+
   const handleStickDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (disabled || isHidingInCloset) return;
     e.stopPropagation();
@@ -168,11 +202,15 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
           role="application"
           aria-label={t('mobile.joystickAria')}
           data-testid="mobile-joystick"
+          tabIndex={0}
           onPointerDown={handleStickDown}
           onPointerMove={handleStickMove}
           onPointerUp={handleStickUp}
           onPointerCancel={handleStickUp}
-          className={`relative w-[112px] h-[112px] rounded-full touch-none select-none flex items-center justify-center border shadow-[inset_0_4px_14px_rgba(0,0,0,0.72),0_10px_24px_rgba(0,0,0,0.52)] transition-colors ${
+          onKeyDown={handleStickKeyDown}
+          onKeyUp={handleStickKeyUp}
+          onBlur={resetStick}
+          className={`relative w-[112px] h-[112px] rounded-full touch-none select-none flex items-center justify-center border shadow-[inset_0_4px_14px_rgba(0,0,0,0.72),0_10px_24px_rgba(0,0,0,0.52)] transition-colors focus-visible:outline-2 focus-visible:outline-[#d9b26f] focus-visible:outline-offset-2 ${
             isHidingInCloset
               ? 'opacity-35 bg-[#111513]/70 border-[#383e3a]'
               : dragging

@@ -627,7 +627,7 @@ export function getCampaignObjective(state: GameState): string {
   return forwardConn ? `${forwardConn.label}` : `繼續探索 ${room.name}`;
 }
 
-const SAVE_STORAGE_KEY = 'prison_escape_campaign_v5_save';
+export const SAVE_STORAGE_KEY = 'prison_escape_campaign_v5_save';
 
 export function saveCampaignProgress(state: GameState): void {
   if (typeof window === 'undefined' || !window.localStorage) return;
@@ -657,8 +657,30 @@ export function loadSavedCampaignPatch(): Partial<GameState> | null {
   try {
     const raw = window.localStorage.getItem(SAVE_STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || !CAMPAIGN_ROOMS[parsed.currentRoom as RoomId]) {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const candidate = parsed as Record<string, unknown>;
+    if (!CAMPAIGN_ROOMS[candidate.currentRoom as RoomId]) return null;
+    // Guard against a corrupted save reintroducing non-array collection fields.
+    const arrays: Array<keyof GameState> = [
+      'visitedRooms',
+      'inventory',
+      'discoveredClues',
+      'campaignItems',
+      'campaignClues',
+      'collectibles',
+      'placedCollectibles',
+      'clearedLevels',
+    ];
+    for (const key of arrays) {
+      if (candidate[key] !== undefined && !Array.isArray(candidate[key])) {
+        return null;
+      }
+    }
+    if (candidate.objects !== undefined && (typeof candidate.objects !== 'object' || candidate.objects === null)) {
+      return null;
+    }
+    if (candidate.campaignObjects !== undefined && (typeof candidate.campaignObjects !== 'object' || candidate.campaignObjects === null)) {
       return null;
     }
     return parsed as Partial<GameState>;
