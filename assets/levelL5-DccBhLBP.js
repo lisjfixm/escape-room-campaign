@@ -1,0 +1,1 @@
+import{t as e}from"./campaign-rooms-CPmrsKg1.js";function t(t,n,r){return e(t,n,r)}export{t as buildLevelRoom};

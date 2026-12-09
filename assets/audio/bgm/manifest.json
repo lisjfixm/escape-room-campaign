@@ -1,0 +1,374 @@
+{
+  "project": "Escape Room Ambient BGM",
+  "targetSpecs": {
+    "format": "Ogg Vorbis",
+    "sampleRateHz": 44100,
+    "channels": 2,
+    "targetBitrateKbps": "128-160",
+    "targetLoudnessLUFS": -19,
+    "maxTruePeakDBTP": -1.5,
+    "startSec": 0,
+    "endingSelection": "Per-track musical cadence / harmonic stability / natural decay valley analysis"
+  },
+  "note": "All 8 looping tracks (T0, L1-L6, T7) have been re-cut inside their full-level musical body with equal-power loop wrapping and 6-10ms click-suppression ramps for seamless WebAudio looping. T8 and T9 remain untouched one-shot ending cues.",
+  "tracks": [
+    {
+      "key": "T0",
+      "sourceFile": "bgm_title.m4a",
+      "outputFile": "bgm_title.ogg",
+      "loop": true,
+      "status": "loop_seam_fixed",
+      "loopStart": 0,
+      "loopEnd": 41.08,
+      "loopLength": 41.08,
+      "fadeInSec": 0.01,
+      "fadeOutSec": 0,
+      "format": "ogg/vorbis, 44100Hz, stereo",
+      "bitrate": "145.8 kbps",
+      "outputDuration": 41.08,
+      "integratedLoudnessLUFS": -19,
+      "truePeakDBTP": -5.6,
+      "gainAppliedDB": -3.11,
+      "adjustment": "Re-cut from un-faded body [5.220s..46.300s] with 360ms equal-power loop wrap, 10ms head & 6ms tail click-suppression ramps (phrase ~8s). Head-vs-tail RMS delta -0.01 dB.",
+      "seamVerified": true,
+      "seamMetrics": {
+        "sourceCutStartSec": 5.22,
+        "sourceCutEndSec": 46.3,
+        "crossfadeWrapSec": 0.36,
+        "tailClickRampSec": 0.006,
+        "phrasePeriodSec": 8,
+        "headVsTailRmsDeltaDB": -0.01,
+        "headVsTailSpectralDeltaDB": {
+          "low": -0.06,
+          "mid": -0.05,
+          "high": 0.18
+        },
+        "spliceClickCheck": {
+          "spliceJumpLinear": 0.000798,
+          "spliceJumpDb": -61.96,
+          "localMaxStepLinear": 0.00949,
+          "ratioToRmsDeriv": 0.24,
+          "passed": true
+        }
+      }
+    },
+    {
+      "key": "L1",
+      "sourceFile": "bgm_l1_prison.m4a",
+      "outputFile": "bgm_l1_prison.ogg",
+      "loop": true,
+      "status": "loop_seam_fixed",
+      "loopStart": 0,
+      "loopEnd": 40.74,
+      "loopLength": 40.74,
+      "fadeInSec": 0.01,
+      "fadeOutSec": 0,
+      "format": "ogg/vorbis, 44100Hz, stereo",
+      "bitrate": "145.8 kbps",
+      "outputDuration": 40.74,
+      "integratedLoudnessLUFS": -19.5,
+      "truePeakDBTP": -5,
+      "gainAppliedDB": -1.09,
+      "adjustment": "Re-cut from un-faded body [3.660s..44.400s] with 360ms equal-power loop wrap, 10ms head & 6ms tail click-suppression ramps (phrase ~11.15s). Head-vs-tail RMS delta 0.21 dB.",
+      "seamVerified": true,
+      "seamMetrics": {
+        "sourceCutStartSec": 3.66,
+        "sourceCutEndSec": 44.4,
+        "crossfadeWrapSec": 0.36,
+        "tailClickRampSec": 0.006,
+        "phrasePeriodSec": 11.15,
+        "headVsTailRmsDeltaDB": 0.21,
+        "headVsTailSpectralDeltaDB": {
+          "low": 0.17,
+          "mid": -0.28,
+          "high": -0.19
+        },
+        "spliceClickCheck": {
+          "spliceJumpLinear": 0.001597,
+          "spliceJumpDb": -55.93,
+          "localMaxStepLinear": 0.007464,
+          "ratioToRmsDeriv": 0.65,
+          "passed": true
+        }
+      }
+    },
+    {
+      "key": "L2",
+      "sourceFile": "bgm_l2_sewer.m4a",
+      "outputFile": "bgm_l2_sewer.ogg",
+      "loop": true,
+      "status": "loop_seam_fixed",
+      "loopStart": 0,
+      "loopEnd": 30.27,
+      "loopLength": 30.27,
+      "fadeInSec": 0.01,
+      "fadeOutSec": 0,
+      "format": "ogg/vorbis, 44100Hz, stereo",
+      "bitrate": "146.1 kbps",
+      "outputDuration": 30.27,
+      "integratedLoudnessLUFS": -19,
+      "truePeakDBTP": -7.8,
+      "gainAppliedDB": -3.33,
+      "adjustment": "Re-cut from un-faded body [5.100s..35.370s] with 360ms equal-power loop wrap, 10ms head & 6ms tail click-suppression ramps (phrase ~10.3s). Head-vs-tail RMS delta 0.15 dB.",
+      "seamVerified": true,
+      "seamMetrics": {
+        "sourceCutStartSec": 5.1,
+        "sourceCutEndSec": 35.37,
+        "crossfadeWrapSec": 0.36,
+        "tailClickRampSec": 0.006,
+        "phrasePeriodSec": 10.3,
+        "headVsTailRmsDeltaDB": 0.15,
+        "headVsTailSpectralDeltaDB": {
+          "low": 0.51,
+          "mid": -0.32,
+          "high": -0.38
+        },
+        "spliceClickCheck": {
+          "spliceJumpLinear": 0.00007,
+          "spliceJumpDb": -83.11,
+          "localMaxStepLinear": 0.012684,
+          "ratioToRmsDeriv": 0.01,
+          "passed": true
+        }
+      }
+    },
+    {
+      "key": "L3",
+      "sourceFile": "bgm_l3_town.m4a",
+      "outputFile": "bgm_l3_town.ogg",
+      "loop": true,
+      "status": "loop_seam_fixed",
+      "loopStart": 0,
+      "loopEnd": 33.22,
+      "loopLength": 33.22,
+      "fadeInSec": 0.01,
+      "fadeOutSec": 0,
+      "format": "ogg/vorbis, 44100Hz, stereo",
+      "bitrate": "146.1 kbps",
+      "outputDuration": 33.22,
+      "integratedLoudnessLUFS": -19,
+      "truePeakDBTP": -5.6,
+      "gainAppliedDB": -3.71,
+      "adjustment": "Re-cut from un-faded body [5.460s..38.680s] with 360ms equal-power loop wrap, 10ms head & 6ms tail click-suppression ramps (phrase ~8.45s). Head-vs-tail RMS delta 0.15 dB.",
+      "seamVerified": true,
+      "seamMetrics": {
+        "sourceCutStartSec": 5.46,
+        "sourceCutEndSec": 38.68,
+        "crossfadeWrapSec": 0.36,
+        "tailClickRampSec": 0.006,
+        "phrasePeriodSec": 8.45,
+        "headVsTailRmsDeltaDB": 0.15,
+        "headVsTailSpectralDeltaDB": {
+          "low": -0.31,
+          "mid": 0.08,
+          "high": -0.13
+        },
+        "spliceClickCheck": {
+          "spliceJumpLinear": 0.000616,
+          "spliceJumpDb": -64.21,
+          "localMaxStepLinear": 0.015505,
+          "ratioToRmsDeriv": 0.13,
+          "passed": true
+        }
+      }
+    },
+    {
+      "key": "L4",
+      "sourceFile": "bgm_l4_police.m4a",
+      "outputFile": "bgm_l4_police.ogg",
+      "loop": true,
+      "status": "loop_seam_fixed",
+      "loopStart": 0,
+      "loopEnd": 35.8,
+      "loopLength": 35.8,
+      "fadeInSec": 0.01,
+      "fadeOutSec": 0,
+      "format": "ogg/vorbis, 44100Hz, stereo",
+      "bitrate": "146.0 kbps",
+      "outputDuration": 35.8,
+      "integratedLoudnessLUFS": -19,
+      "truePeakDBTP": -4.7,
+      "gainAppliedDB": -4.18,
+      "adjustment": "Re-cut from un-faded body [2.100s..37.900s] with 360ms equal-power loop wrap, 10ms head & 6ms tail click-suppression ramps (phrase ~8.3s). Head-vs-tail RMS delta 0.61 dB.",
+      "seamVerified": true,
+      "seamMetrics": {
+        "sourceCutStartSec": 2.1,
+        "sourceCutEndSec": 37.9,
+        "crossfadeWrapSec": 0.36,
+        "tailClickRampSec": 0.006,
+        "phrasePeriodSec": 8.3,
+        "headVsTailRmsDeltaDB": 0.61,
+        "headVsTailSpectralDeltaDB": {
+          "low": 1.37,
+          "mid": 0.52,
+          "high": 0.07
+        },
+        "spliceClickCheck": {
+          "spliceJumpLinear": 0.000011,
+          "spliceJumpDb": -98.87,
+          "localMaxStepLinear": 0.00987,
+          "ratioToRmsDeriv": 0,
+          "passed": true
+        }
+      }
+    },
+    {
+      "key": "L5",
+      "sourceFile": "bgm_l5_train.m4a",
+      "outputFile": "bgm_l5_train.ogg",
+      "loop": true,
+      "status": "loop_seam_fixed",
+      "loopStart": 0,
+      "loopEnd": 26.95,
+      "loopLength": 26.95,
+      "fadeInSec": 0.01,
+      "fadeOutSec": 0,
+      "format": "ogg/vorbis, 44100Hz, stereo",
+      "bitrate": "146.3 kbps",
+      "outputDuration": 26.95,
+      "integratedLoudnessLUFS": -19.3,
+      "truePeakDBTP": -4.8,
+      "gainAppliedDB": -1.66,
+      "adjustment": "Re-cut from un-faded body [4.860s..31.810s] with 360ms equal-power loop wrap, 10ms head & 6ms tail click-suppression ramps (phrase ~13.474s). Head-vs-tail RMS delta 0.05 dB.",
+      "seamVerified": true,
+      "seamMetrics": {
+        "sourceCutStartSec": 4.86,
+        "sourceCutEndSec": 31.81,
+        "crossfadeWrapSec": 0.36,
+        "tailClickRampSec": 0.006,
+        "phrasePeriodSec": 13.474,
+        "headVsTailRmsDeltaDB": 0.05,
+        "headVsTailSpectralDeltaDB": {
+          "low": -0.4,
+          "mid": 0.86,
+          "high": -0.39
+        },
+        "spliceClickCheck": {
+          "spliceJumpLinear": 0.003431,
+          "spliceJumpDb": -49.29,
+          "localMaxStepLinear": 0.018279,
+          "ratioToRmsDeriv": 1.04,
+          "passed": true
+        }
+      }
+    },
+    {
+      "key": "L6",
+      "sourceFile": "bgm_l6_harbor.m4a",
+      "outputFile": "bgm_l6_harbor.ogg",
+      "loop": true,
+      "status": "loop_seam_fixed",
+      "loopStart": 0,
+      "loopEnd": 28.95,
+      "loopLength": 28.95,
+      "fadeInSec": 0.01,
+      "fadeOutSec": 0,
+      "format": "ogg/vorbis, 44100Hz, stereo",
+      "bitrate": "146.2 kbps",
+      "outputDuration": 28.95,
+      "integratedLoudnessLUFS": -19,
+      "truePeakDBTP": -6.7,
+      "gainAppliedDB": -4.19,
+      "adjustment": "Re-cut from un-faded body [3.300s..32.250s] with 360ms equal-power loop wrap, 10ms head & 6ms tail click-suppression ramps (phrase ~9.65s). Head-vs-tail RMS delta 0.51 dB.",
+      "seamVerified": true,
+      "seamMetrics": {
+        "sourceCutStartSec": 3.3,
+        "sourceCutEndSec": 32.25,
+        "crossfadeWrapSec": 0.36,
+        "tailClickRampSec": 0.006,
+        "phrasePeriodSec": 9.65,
+        "headVsTailRmsDeltaDB": 0.51,
+        "headVsTailSpectralDeltaDB": {
+          "low": 0.14,
+          "mid": 0.1,
+          "high": -0.86
+        },
+        "spliceClickCheck": {
+          "spliceJumpLinear": 0.000048,
+          "spliceJumpDb": -86.39,
+          "localMaxStepLinear": 0.008719,
+          "ratioToRmsDeriv": 0.02,
+          "passed": true
+        }
+      }
+    },
+    {
+      "key": "T7",
+      "sourceFile": "bgm_hidden_archive.m4a",
+      "outputFile": "bgm_hidden_archive.ogg",
+      "loop": true,
+      "status": "loop_seam_fixed",
+      "loopStart": 0,
+      "loopEnd": 33.6,
+      "loopLength": 33.6,
+      "fadeInSec": 0.01,
+      "fadeOutSec": 0,
+      "format": "ogg/vorbis, 44100Hz, stereo",
+      "bitrate": "146.0 kbps",
+      "outputDuration": 33.6,
+      "integratedLoudnessLUFS": -19.5,
+      "truePeakDBTP": -6.9,
+      "gainAppliedDB": -3.53,
+      "adjustment": "Re-cut from un-faded body [2.940s..36.540s] with 360ms equal-power loop wrap, 10ms head & 6ms tail click-suppression ramps (phrase ~3.9s). Head-vs-tail RMS delta -0.13 dB.",
+      "seamVerified": true,
+      "seamMetrics": {
+        "sourceCutStartSec": 2.94,
+        "sourceCutEndSec": 36.54,
+        "crossfadeWrapSec": 0.36,
+        "tailClickRampSec": 0.006,
+        "phrasePeriodSec": 3.9,
+        "headVsTailRmsDeltaDB": -0.13,
+        "headVsTailSpectralDeltaDB": {
+          "low": -0.04,
+          "mid": -0.02,
+          "high": -0.34
+        },
+        "spliceClickCheck": {
+          "spliceJumpLinear": 0.002691,
+          "spliceJumpDb": -51.4,
+          "localMaxStepLinear": 0.02513,
+          "ratioToRmsDeriv": 0.3,
+          "passed": true
+        }
+      }
+    },
+    {
+      "key": "T8",
+      "sourceFile": "ending_normal.m4a",
+      "outputFile": "ending_normal.ogg",
+      "loop": false,
+      "status": "adjusted",
+      "loopStart": 0,
+      "loopEnd": 57.85,
+      "loopLength": 57.85,
+      "fadeInSec": 1,
+      "fadeOutSec": 2.2,
+      "format": "ogg/vorbis, 44100Hz, stereo",
+      "bitrate": "138.8 kbps",
+      "outputDuration": 57.85,
+      "integratedLoudnessLUFS": -18.98,
+      "truePeakDBTP": -5,
+      "gainAppliedDB": -4.26,
+      "adjustment": "Starts at 0.000s (1.0s fade-in); ended at 57.850s on natural phrase resolution/decay valley (natural drop +9.8 dB, -11.5 dB vs median, stability 0.978) with 2.2s fade-out."
+    },
+    {
+      "key": "T9",
+      "sourceFile": "ending_true.m4a",
+      "outputFile": "ending_true.ogg",
+      "loop": false,
+      "status": "adjusted",
+      "loopStart": 0,
+      "loopEnd": 51.35,
+      "loopLength": 51.35,
+      "fadeInSec": 1,
+      "fadeOutSec": 2.2,
+      "format": "ogg/vorbis, 44100Hz, stereo",
+      "bitrate": "137.7 kbps",
+      "outputDuration": 51.35,
+      "integratedLoudnessLUFS": -18.98,
+      "truePeakDBTP": -5.9,
+      "gainAppliedDB": -3.37,
+      "adjustment": "Starts at 0.000s (1.0s fade-in); ended at 51.350s on natural phrase resolution/decay valley (natural drop +3.3 dB, -3.0 dB vs median, stability 0.978) with 2.2s fade-out."
+    }
+  ]
+}
