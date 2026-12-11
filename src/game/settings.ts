@@ -1,8 +1,10 @@
 import { isLanguageCode, LanguageCode } from './i18n';
 import type { AutoPlaySpeed } from './autoPlayPlanner';
+import type { CrosshairStyle, DifficultyPreset, VisualFilterPreset } from './playerMechanics';
 
 export type GraphicsQualityTier = 'auto' | 'high' | 'low';
 export type QualityTier = GraphicsQualityTier;
+export type AcousticProfile = 'balanced' | 'night' | 'forensic';
 
 export interface UserSettings {
   bgmEnabled: boolean;
@@ -14,6 +16,17 @@ export interface UserSettings {
   language: LanguageCode;
   autoPlaySpeed: AutoPlaySpeed;
   autoPlayCollectRelics: boolean;
+  // v1.1.0 Director's Cut visual & gameplay controls
+  fov: number; // 55..85
+  headBobEnabled: boolean;
+  crosshairStyle: CrosshairStyle;
+  difficulty: DifficultyPreset;
+  // v1.2.0 Archival film color grading filter
+  visualFilter: VisualFilterPreset;
+  // v1.4.0 High-contrast accessibility reticle
+  highContrastReticle: boolean;
+  // v1.5.0 Dynamic acoustic EQ profile
+  acousticProfile: AcousticProfile;
 }
 
 export const SETTINGS_STORAGE_KEY = 'prison_escape_v7_settings';
@@ -28,6 +41,13 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
   language: 'zh-Hant',
   autoPlaySpeed: 1,
   autoPlayCollectRelics: true,
+  fov: 64,
+  headBobEnabled: true,
+  crosshairStyle: 'archival',
+  difficulty: 'standard',
+  visualFilter: 'standard',
+  highContrastReticle: false,
+  acousticProfile: 'balanced',
 };
 
 function clamp(v: number, min: number, max: number): number {
@@ -54,6 +74,27 @@ export function sanitizeUserSettings(raw: Partial<UserSettings> | null | undefin
     typeof raw.autoPlayCollectRelics === 'boolean'
       ? raw.autoPlayCollectRelics
       : DEFAULT_USER_SETTINGS.autoPlayCollectRelics;
+  const crosshairStyle: CrosshairStyle =
+    raw.crosshairStyle === 'archival' ||
+    raw.crosshairStyle === 'minimal' ||
+    raw.crosshairStyle === 'precision'
+      ? raw.crosshairStyle
+      : DEFAULT_USER_SETTINGS.crosshairStyle;
+  const difficulty: DifficultyPreset =
+    raw.difficulty === 'explorer' ||
+    raw.difficulty === 'standard' ||
+    raw.difficulty === 'hardcore'
+      ? raw.difficulty
+      : DEFAULT_USER_SETTINGS.difficulty;
+
+  const visualFilter: VisualFilterPreset =
+    raw.visualFilter === 'standard' ||
+    raw.visualFilter === 'noir' ||
+    raw.visualFilter === 'phosphor' ||
+    raw.visualFilter === 'sepia'
+      ? raw.visualFilter
+      : DEFAULT_USER_SETTINGS.visualFilter;
+
   return {
     bgmEnabled: typeof raw.bgmEnabled === 'boolean' ? raw.bgmEnabled : DEFAULT_USER_SETTINGS.bgmEnabled,
     sfxEnabled: typeof raw.sfxEnabled === 'boolean' ? raw.sfxEnabled : DEFAULT_USER_SETTINGS.sfxEnabled,
@@ -82,6 +123,32 @@ export function sanitizeUserSettings(raw: Partial<UserSettings> | null | undefin
     language,
     autoPlaySpeed,
     autoPlayCollectRelics,
+    fov: Math.round(
+      clamp(
+        typeof raw.fov === 'number' && Number.isFinite(raw.fov)
+          ? raw.fov
+          : DEFAULT_USER_SETTINGS.fov,
+        55,
+        85,
+      ),
+    ),
+    headBobEnabled:
+      typeof raw.headBobEnabled === 'boolean'
+        ? raw.headBobEnabled
+        : DEFAULT_USER_SETTINGS.headBobEnabled,
+    crosshairStyle,
+    difficulty,
+    visualFilter,
+    highContrastReticle:
+      typeof raw.highContrastReticle === 'boolean'
+        ? raw.highContrastReticle
+        : DEFAULT_USER_SETTINGS.highContrastReticle,
+    acousticProfile:
+      raw.acousticProfile === 'balanced' ||
+      raw.acousticProfile === 'night' ||
+      raw.acousticProfile === 'forensic'
+        ? raw.acousticProfile
+        : DEFAULT_USER_SETTINGS.acousticProfile,
   };
 }
 

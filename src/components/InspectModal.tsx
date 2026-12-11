@@ -9,7 +9,29 @@ import {
 } from '../game/campaignData';
 import { ALL_V7_AMBIENT_ITEMS, ALL_V7_CLUES } from '../game/v7Reinforcement';
 import { useI18n } from '../game/i18nContext';
-import { RelicIconSvg } from './Icons';
+import { BookmarkIcon, CheckSealIcon, MedalIcon, NotePadIcon, RelicIconSvg, TimelineIcon } from './Icons';
+import { ACHIEVEMENTS, AchievementCategory, getAchievementText } from '../game/achievements';
+import type { FieldBookmark } from '../game/fieldBookmarks';
+import {
+  BestSplitsMap,
+  ChapterSplitEntry,
+  computeCampaignRank,
+  formatSplitTime,
+} from '../game/speedrunTracker';
+import { DeductionBoardView } from './DeductionBoardView';
+import { CaseTimelineView } from './CaseTimelineView';
+import { EvidenceMatrixView } from './EvidenceMatrixView';
+import {
+  addFieldNote,
+  clearFieldNotes,
+  deleteFieldNote,
+  FieldNote,
+  loadFieldNotes,
+  MAX_FIELD_NOTE_LENGTH,
+  MAX_FIELD_NOTES,
+  togglePinFieldNote,
+} from '../game/fieldNotes';
+import { buildCampaignAuditReport } from '../game/roomAudit';
 import { BrassRule, BrassScrew, CornerBrackets, KeyCap, RelicSocketStrip } from './UiOrnament';
 import { useModalFocusTrap } from './useModalFocusTrap';
 import { computeRovingTabIndex } from '../game/uiFocus';
@@ -39,6 +61,17 @@ interface InspectModalProps {
   onAuditionAmbienceBed?: (presetId: AmbiencePresetId) => void;
   onAuditionSfx?: (sfxId: SoundEffect) => void;
   onPlayUiSfx?: (sfxId: SoundEffect) => void;
+  unlockedAchievements?: string[];
+  fieldBookmarks?: FieldBookmark[];
+  onDeleteBookmark?: (id: string) => void;
+  chapterSplits?: ChapterSplitEntry[];
+  bestSplits?: BestSplitsMap;
+  hintsUsed?: number;
+  onVisitDeduction?: () => void;
+  onVisitTimeline?: () => void;
+  onVisitMatrix?: () => void;
+  onCreateNote?: () => void;
+  onOpenChapter?: (levelId: import('../game/types').LevelId) => void;
 }
 
 export const InspectModal: React.FC<InspectModalProps> = ({
@@ -52,9 +85,21 @@ export const InspectModal: React.FC<InspectModalProps> = ({
   onAuditionAmbienceBed,
   onAuditionSfx,
   onPlayUiSfx,
+  unlockedAchievements = [],
+  fieldBookmarks = [],
+  onDeleteBookmark,
+  chapterSplits = [],
+  bestSplits = {},
+  hintsUsed = 0,
+  onVisitDeduction,
+  onVisitTimeline,
+  onVisitMatrix,
+  onCreateNote,
+  onOpenChapter,
 }) => {
   const {
     t,
+    lang: language,
     levelText,
     roomText,
     collectibleText,
@@ -66,7 +111,10 @@ export const InspectModal: React.FC<InspectModalProps> = ({
   const [keypadErrorMsg, setKeypadErrorMsg] = useState<string | null>(null);
   const [keypadShakeKey, setKeypadShakeKey] = useState(0);
   const submittedSeqRef = useRef<number | null>(null);
-  const [activeTab, setActiveTab] = useState<'map' | 'clues' | 'collectibles' | 'production'>('map');
+  const [activeTab, setActiveTab] = useState<'map' | 'clues' | 'collectibles' | 'audit' | 'deduction' | 'timeline' | 'matrix' | 'notes' | 'achievements' | 'production'>('map');
+  const [fieldNotes, setFieldNotes] = useState<FieldNote[]>(() => loadFieldNotes());
+  const [noteDraft, setNoteDraft] = useState('');
+  const [achCategory, setAchCategory] = useState<'all' | AchievementCategory>('all');
   const [clueLayerFilter, setClueLayerFilter] = useState<ClueLayerFilter>('全部');
   const [clueChapterScope, setClueChapterScope] = useState<ClueChapterScope>('all');
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -76,6 +124,9 @@ export const InspectModal: React.FC<InspectModalProps> = ({
   useEffect(() => {
     if (modal?.type === 'notebook' && modal.tab) {
       setActiveTab(modal.tab);
+      if (modal.tab === 'deduction') onVisitDeduction?.();
+      if (modal.tab === 'timeline') onVisitTimeline?.();
+      if (modal.tab === 'matrix') onVisitMatrix?.();
     }
     if (modal?.type === 'keypad' || modal?.type === 'campaign_keypad') {
       setDigits('');
@@ -547,7 +598,7 @@ export const InspectModal: React.FC<InspectModalProps> = ({
         <div
           role="tablist"
           aria-label={t('modal.notebookTitle')}
-          className="flex border-b border-[#323834] bg-[#101412] px-4 sm:px-6 gap-1 overflow-x-auto no-scrollbar"
+          className="flex shrink-0 border-b border-[#323834] bg-[#101412] px-4 sm:px-6 gap-1 overflow-x-auto no-scrollbar"
         >
           {(() => {
             const notebookTabs = [
@@ -556,6 +607,72 @@ export const InspectModal: React.FC<InspectModalProps> = ({
               {
                 id: 'collectibles' as const,
                 label: t('modal.tabCollectibles', { count: state.collectibles.length }),
+              },
+              {
+                id: 'deduction' as const,
+                label:
+                  language === 'en'
+                    ? 'Deduction Board'
+                    : language === 'ja'
+                      ? '推演ボード'
+                      : language === 'zh-Hans'
+                        ? '案件推演板'
+                        : '案件推演板',
+              },
+              {
+                id: 'timeline' as const,
+                label:
+                  language === 'en'
+                    ? '1984 Timeline'
+                    : language === 'ja'
+                      ? '1984年表'
+                      : language === 'zh-Hans'
+                        ? '1984 时间轴'
+                        : '1984 時間軸',
+              },
+              {
+                id: 'matrix' as const,
+                label:
+                  language === 'en'
+                    ? 'Evidence Matrix'
+                    : language === 'ja'
+                      ? '人物マトリクス'
+                      : language === 'zh-Hans'
+                        ? '人物矩阵'
+                        : '人物矩陣',
+              },
+              {
+                id: 'notes' as const,
+                label:
+                  language === 'en'
+                    ? `Scratchpad (${fieldNotes.length})`
+                    : language === 'ja'
+                      ? `調査メモ (${fieldNotes.length})`
+                      : language === 'zh-Hans'
+                        ? `调查便笺 (${fieldNotes.length})`
+                        : `調查便箋 (${fieldNotes.length})`,
+              },
+              {
+                id: 'audit' as const,
+                label:
+                  language === 'en'
+                    ? '47-Room Audit'
+                    : language === 'ja'
+                      ? '47室監査'
+                      : language === 'zh-Hans'
+                        ? '47 房审计'
+                        : '47 房審計',
+              },
+              {
+                id: 'achievements' as const,
+                label:
+                  language === 'en'
+                    ? `Medals (${unlockedAchievements.length}/${ACHIEVEMENTS.length})`
+                    : language === 'ja'
+                      ? `勲章 (${unlockedAchievements.length}/${ACHIEVEMENTS.length})`
+                      : language === 'zh-Hans'
+                        ? `成就 (${unlockedAchievements.length}/${ACHIEVEMENTS.length})`
+                        : `成就 (${unlockedAchievements.length}/${ACHIEVEMENTS.length})`,
               },
               { id: 'production' as const, label: t('modal.tabProduction') },
             ];
@@ -575,6 +692,9 @@ export const InspectModal: React.FC<InspectModalProps> = ({
                     if (activeTab !== tab.id) {
                       onPlayUiSfx?.('paper_note');
                       setActiveTab(tab.id);
+                      if (tab.id === 'deduction') onVisitDeduction?.();
+                      if (tab.id === 'timeline') onVisitTimeline?.();
+                      if (tab.id === 'matrix') onVisitMatrix?.();
                     }
                   }}
                   onKeyDown={(e) => {
@@ -587,7 +707,7 @@ export const InspectModal: React.FC<InspectModalProps> = ({
                       document.getElementById(`notebook-tab-${nextTab.id}`)?.focus();
                     }
                   }}
-                  className={`relative px-3.5 sm:px-4 min-h-[44px] text-xs sm:text-sm border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`relative shrink-0 px-3.5 sm:px-4 min-h-[44px] text-xs sm:text-sm border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
                     selected
                       ? 'border-[#ddb162] text-[#faf1dc] font-medium bg-[#1a201d]'
                       : 'border-transparent text-[#a39f94] hover:text-[#e6dfd0] hover:bg-[#161b18]'
@@ -939,6 +1059,462 @@ export const InspectModal: React.FC<InspectModalProps> = ({
               </div>
             </div>
           )}
+
+          {activeTab === 'deduction' && (
+            <DeductionBoardView
+              gameState={state}
+              onJumpToRoom={(roomId) => {
+                onJumpRoom(roomId);
+                onClose();
+              }}
+            />
+          )}
+
+          {activeTab === 'audit' && (() => {
+            const report = buildCampaignAuditReport(state);
+            return (
+              <div className="flex flex-col gap-4" data-testid="notebook-audit-panel">
+                <div className="archival-well p-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="text-[11px] font-mono-tabular uppercase tracking-wider text-[#d8b166]">
+                      {language === 'en' ? 'CAMPAIGN MASTERY SCORE' : '全戰役精通完成度'}
+                    </div>
+                    <div className="font-display-serif text-xl font-bold text-[#faf2df] mt-0.5">
+                      {report.masteryPct}%
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-3 font-mono-tabular text-xs text-[#cfc8b8]">
+                    <span>{report.totalVisited}/{report.totalRooms} {language === 'en' ? 'Rooms' : '房'}</span>
+                    <span>{report.totalCluesFound}/{report.totalClues} {language === 'en' ? 'Clues' : '線索'}</span>
+                    <span>{report.totalNichesOpened}/{report.totalNiches} {language === 'en' ? 'Niches' : '暗格'}</span>
+                    <span>{state.collectibles.length}/6 {language === 'en' ? 'Relics' : '證物'}</span>
+                  </div>
+                </div>
+
+                {/* Field Investigation Bookmarks */}
+                <div className="archival-well p-3 flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    {/* v1.3.0 Mastery Rank & Speedrun Splits */}
+                  {(() => {
+                    const rankRes = computeCampaignRank({
+                      elapsedSeconds: state.elapsedSeconds,
+                      masteryPct: report.masteryPct,
+                      relicsCount: state.collectibles.length,
+                      hintsUsed,
+                    });
+                    return (
+                      <div className="bg-[#121614] border border-[#303833] p-3.5 flex flex-col gap-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-semibold text-[#eee6d6]">
+                              {language === 'en'
+                                ? 'Projected Investigation Rank & Chapter Splits'
+                                : language === 'ja'
+                                  ? '評価ランク＆チャプター区間タイム'
+                                  : language === 'zh-Hans'
+                                    ? '当前战役评级与速通分段记录'
+                                    : '當前戰役評級與速通分段紀錄'}
+                            </span>
+                            <span className="px-2 py-0.5 border border-[#cfa358] bg-[#2a2216] font-mono-tabular text-xs font-bold text-[#f3cf82]">
+                              RANK {rankRes.rank} ({rankRes.score})
+                            </span>
+                          </div>
+                          <span className="text-[11px] font-mono-tabular text-[#9b968a]">
+                            {language === 'en' ? 'F4 Split HUD' : language === 'ja' ? 'F4 タイマー表示' : 'F4 切換計時微條'}
+                          </span>
+                        </div>
+                        {chapterSplits.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {chapterSplits.map((sp) => {
+                              const pb = bestSplits[sp.levelId];
+                              return (
+                                <div
+                                  key={sp.levelId}
+                                  className="px-2.5 py-1 bg-[#171c19] border border-[#2d3530] text-[11px] font-mono-tabular text-[#d9d2c2] flex items-center gap-1.5"
+                                >
+                                  <span className="text-[#d1a95e] font-semibold">{sp.levelId}</span>
+                                  <span>{formatSplitTime(sp.arrivedAtSec)}</span>
+                                  {pb !== undefined && (
+                                    <span className="text-[10px] text-[#7ec496]">PB {formatSplitTime(pb)}</span>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+<div className="flex items-center gap-1.5 text-xs font-semibold text-[#e8c273]">
+                      <BookmarkIcon className="w-3.5 h-3.5" />
+                      <span>
+                        {language === 'en'
+                          ? `Pinned Field Bookmarks (${fieldBookmarks.length}/6)`
+                          : language === 'ja'
+                            ? `現場調査ブックマーク (${fieldBookmarks.length}/6)`
+                            : `現場調查書籤 (${fieldBookmarks.length}/6)`}
+                      </span>
+                    </div>
+                    <span className="font-mono-tabular text-[10px] text-[#9e988a]">
+                      {language === 'en' ? 'Press B in-game to pin' : '探索中按 B 鍵快速標記'}
+                    </span>
+                  </div>
+                  {fieldBookmarks.length === 0 ? (
+                    <p className="text-[11px] text-[#8d887c]">
+                      {language === 'en'
+                        ? 'No field bookmarks pinned yet. Press B while exploring to save a room & compass bearing.'
+                        : '尚未標記任何現場書籤。探索期間按 B 鍵即可記錄目前房間與羅盤方位，隨時一鍵返回。'}
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {fieldBookmarks.map((bm) => {
+                        const rLoc = roomText(bm.roomId);
+                        return (
+                          <div
+                            key={bm.id}
+                            className="px-2.5 py-2 bg-[#121614] border border-[#303834] flex items-center justify-between gap-2 text-[11px]"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-[#f0e9d9] font-medium truncate">
+                                {rLoc.name} · {String(bm.bearingDeg).padStart(3, '0')}°
+                              </div>
+                              {bm.note && (
+                                <div className="text-[10px] text-[#9b968a] truncate">{bm.note}</div>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onJumpRoom(bm.roomId);
+                                  onClose();
+                                }}
+                                className="px-2 py-1 archival-btn text-[10px] text-[#e6dfd0] cursor-pointer"
+                              >
+                                {language === 'en' ? 'Go' : '前往'}
+                              </button>
+                              {onDeleteBookmark && (
+                                <button
+                                  type="button"
+                                  onClick={() => onDeleteBookmark(bm.id)}
+                                  className="px-1.5 py-1 bg-[#2b1a18] hover:bg-[#3f231f] border border-[#6e3d36] text-[10px] text-[#e8b8b0] cursor-pointer"
+                                >
+                                  ×
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {report.chapters.map((ch) => {
+                    const locLvl = levelText(ch.levelId);
+                    const chRooms = Object.values(report.rooms).filter((r) => r.levelId === ch.levelId);
+                    return (
+                      <div key={ch.levelId} className="archival-well p-3 flex flex-col gap-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-display-serif text-sm font-semibold text-[#f3ecdd]">
+                            {locLvl.shortName} · {locLvl.name}
+                          </span>
+                          <span className="font-mono-tabular text-xs text-[#e3b868]">
+                            {ch.completionPct}%
+                          </span>
+                        </div>
+                        <div className="w-full h-1.5 bg-[#1e2421] overflow-hidden">
+                          <div
+                            className="h-full bg-[#cfa255] origin-left"
+                            style={{ transform: `scaleX(${ch.completionPct / 100})` }}
+                          />
+                        </div>
+                        <div className="flex flex-col gap-1 mt-1">
+                          {chRooms.map((r) => {
+                            const rLoc = roomText(r.roomId);
+                            return (
+                              <div
+                                key={r.roomId}
+                                className="flex items-center justify-between gap-2 text-[11px] py-1 border-t border-[#252c28]"
+                              >
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  {r.isFullyCleared ? (
+                                    <CheckSealIcon className="w-3.5 h-3.5 text-[#8fd4a4] shrink-0" />
+                                  ) : (
+                                    <span className={`w-2 h-2 rounded-full shrink-0 ${r.visited ? 'bg-[#d9ac5e]' : 'bg-[#3c433e]'}`} />
+                                  )}
+                                  <span className={`truncate ${r.visited ? 'text-[#e8e2d4]' : 'text-[#7c786e]'}`}>
+                                    {rLoc.name}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0 font-mono-tabular text-[10px] text-[#b3ad9e]">
+                                  <span>{r.cluesFound}/{r.cluesTotal}</span>
+                                  <span>{r.nichesOpened}/{r.nichesTotal}</span>
+                                  {r.visited && r.roomId !== state.currentRoom && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        onJumpRoom(r.roomId);
+                                        onClose();
+                                      }}
+                                      className="px-1.5 py-0.5 archival-btn text-[10px] text-[#e6dfd0] cursor-pointer"
+                                    >
+                                      {language === 'en' ? 'Go' : '前往'}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
+
+          {activeTab === 'timeline' && (
+            <div data-testid="notebook-timeline-panel">
+              <CaseTimelineView
+                state={state}
+                language={language}
+                onJumpToChapter={(lvl) => {
+                  onOpenChapter?.(lvl);
+                }}
+              />
+            </div>
+          )}
+
+          {activeTab === 'matrix' && (
+            <div data-testid="notebook-matrix-panel">
+              <EvidenceMatrixView
+                state={state}
+                language={language}
+                onJumpToChapter={(lvl) => {
+                  onOpenChapter?.(lvl);
+                }}
+              />
+            </div>
+          )}
+
+          {activeTab === 'notes' && (() => {
+            const curRoomLabel = roomText(state.currentRoom).name;
+            const handleSubmitNote = (e: React.FormEvent) => {
+              e.preventDefault();
+              const res = addFieldNote(fieldNotes, noteDraft, curRoomLabel);
+              if (res.added) {
+                setFieldNotes(res.notes);
+                setNoteDraft('');
+                onPlayUiSfx?.('paper_note');
+                onCreateNote?.();
+              }
+            };
+            return (
+              <div className="flex flex-col gap-3.5" data-testid="notebook-notes-panel">
+                <div className="archival-well p-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <NotePadIcon className="w-4 h-4 text-[#e5be70]" />
+                    <span className="text-sm font-semibold text-[#f3ecdd]">
+                      {language === 'en'
+                        ? 'Detective Field Scratchpad'
+                        : language === 'ja'
+                          ? '現場調査メモ帳'
+                          : language === 'zh-Hans'
+                            ? '侦探调查便笺'
+                            : '偵探調查便箋'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 text-[11px] font-mono-tabular text-[#b8b1a1]">
+                    <span>
+                      {fieldNotes.length}/{MAX_FIELD_NOTES}
+                    </span>
+                    {fieldNotes.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setFieldNotes(clearFieldNotes())}
+                        className="px-2 py-0.5 border border-[#4a3530] bg-[#211514] text-[#e09d8f] hover:bg-[#311d1b] cursor-pointer"
+                      >
+                        {language === 'en' ? 'Clear All' : language === 'ja' ? '全消去' : '清空全部'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <form onSubmit={handleSubmitNote} className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    data-testid="field-note-input"
+                    value={noteDraft}
+                    maxLength={MAX_FIELD_NOTE_LENGTH}
+                    onChange={(e) => setNoteDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      e.stopPropagation();
+                      e.nativeEvent.stopImmediatePropagation();
+                    }}
+                    placeholder={
+                      language === 'en'
+                        ? `Jot down codes, clues, or leads in ${curRoomLabel}...`
+                        : language === 'ja'
+                          ? `${curRoomLabel} の暗証番号や暗号メモを記録...`
+                          : language === 'zh-Hans'
+                            ? `记录在「${curRoomLabel}」发现的密码、暗码或推理...`
+                            : `記錄在「${curRoomLabel}」發現的密碼、暗碼或推理...`
+                    }
+                    className="flex-1 px-3 py-2.5 bg-[#0e1210] border border-[#3d443f] focus:border-[#d5a95c] focus:outline-none text-xs sm:text-sm text-[#f4eee0] placeholder:text-[#7c786e]"
+                  />
+                  <button
+                    type="submit"
+                    data-testid="field-note-add-btn"
+                    disabled={noteDraft.trim().length === 0}
+                    className="px-4 py-2.5 archival-btn-brass text-xs font-medium text-[#faf1dc] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed shrink-0"
+                  >
+                    {language === 'en' ? 'Add Note' : language === 'ja' ? '記録する' : language === 'zh-Hans' ? '新增便笺' : '新增便箋'}
+                  </button>
+                </form>
+
+                {fieldNotes.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-[#9b968a] border border-dashed border-[#343b36] bg-[#101412]/70">
+                    <TimelineIcon className="w-5 h-5 mx-auto mb-2 text-[#6b726d]" />
+                    {language === 'en'
+                      ? 'No field notes yet. Save door codes, UV cipher clues, or suspect leads here.'
+                      : language === 'ja'
+                        ? 'まだメモがありません。暗証番号や紫外線暗号をここに記録できます。'
+                        : language === 'zh-Hans'
+                          ? '尚未记录便笺。随时在此记下门锁密码、紫外墙面暗码或推演线索。'
+                          : '尚未記錄便箋。隨時在此記下門鎖密碼、紫外牆面暗碼或推演線索。'}
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    {fieldNotes.map((note) => (
+                      <div
+                        key={note.id}
+                        data-testid="field-note-card"
+                        className={`p-3 border flex items-start justify-between gap-3 ${
+                          note.pinned
+                            ? 'bg-[#1c221d] border-[#cfa358]/80 text-[#f7f0e1]'
+                            : 'bg-[#131715] border-[#2c332f] text-[#e0dad0]'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono-tabular text-[#b8a57e] mb-1">
+                            {note.roomLabel && (
+                              <span className="px-1.5 py-0.5 bg-[#0e1210] border border-[#3a423d]">
+                                {note.roomLabel}
+                              </span>
+                            )}
+                            {note.pinned && (
+                              <span className="px-1.5 py-0.5 bg-[#332714] border border-[#cfa358]/60 text-[#f3cf82]">
+                                {language === 'en' ? 'PINNED' : '置頂'}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs sm:text-sm leading-relaxed break-words">{note.text}</p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setFieldNotes(togglePinFieldNote(fieldNotes, note.id))}
+                            className="px-2 py-1 text-[11px] archival-btn text-[#d8c89e] cursor-pointer"
+                          >
+                            {note.pinned
+                              ? language === 'en' ? 'Unpin' : '取消置頂'
+                              : language === 'en' ? 'Pin' : '置頂'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setFieldNotes(deleteFieldNote(fieldNotes, note.id))}
+                            className="px-2 py-1 text-[11px] border border-[#4a3530] bg-[#1e1413] text-[#d8988a] hover:bg-[#2d1c1a] cursor-pointer"
+                          >
+                            {language === 'en' ? 'Del' : '刪除'}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {activeTab === 'achievements' && (() => {
+            const unlockedSet = new Set(unlockedAchievements);
+            return (
+              <div className="flex flex-col gap-3" data-testid="notebook-achievements-panel">
+                <div className="archival-well p-3 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-[#f3ecdd]">
+                    <MedalIcon className="w-4 h-4 text-[#e5be70]" />
+                    <span>
+                      {language === 'en'
+                        ? `Unlocked ${unlockedAchievements.length} / ${ACHIEVEMENTS.length} Campaign Medals`
+                        : `已解鎖 ${unlockedAchievements.length} / ${ACHIEVEMENTS.length} 枚戰役勳章`}
+                    </span>
+                  </div>
+                  <span className="font-mono-tabular text-xs text-[#e3b868]">
+                    {Math.round((unlockedAchievements.length / ACHIEVEMENTS.length) * 100)}%
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      ['all', language === 'en' ? 'All' : '全部'],
+                      ['exploration', language === 'en' ? 'Exploration' : '探索'],
+                      ['investigation', language === 'en' ? 'Investigation' : '鑑識'],
+                      ['stealth', language === 'en' ? 'Stealth' : '潛行'],
+                      ['mastery', language === 'en' ? 'Mastery' : '精通'],
+                      ['endings', language === 'en' ? 'Endings' : '結局'],
+                    ] as const
+                  ).map(([catId, catLabel]) => (
+                    <button
+                      key={catId}
+                      type="button"
+                      onClick={() => setAchCategory(catId)}
+                      className={`px-2.5 py-1 text-[11px] border cursor-pointer transition-colors ${
+                        achCategory === catId
+                          ? 'archival-btn-brass text-[#faf1dc]'
+                          : 'bg-[#121614] border-[#2c332f] text-[#9c978a] hover:text-[#e6dfd0]'
+                      }`}
+                    >
+                      {catLabel}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {ACHIEVEMENTS.filter((a) => achCategory === 'all' || a.category === achCategory).map((ach) => {
+                    const isUnlocked = unlockedSet.has(ach.id);
+                    const loc = getAchievementText(ach, language);
+                    const tierColor =
+                      ach.tier === 'gold'
+                        ? 'text-[#f2cf7e]'
+                        : ach.tier === 'silver'
+                          ? 'text-[#cfd8df]'
+                          : 'text-[#d9a273]';
+                    return (
+                      <div
+                        key={ach.id}
+                        className={`p-3 border flex items-start gap-3 ${
+                          isUnlocked
+                            ? 'bg-gradient-to-b from-[#242c27] to-[#171d1a] border-[#b89254]/80 text-[#f3ecdd]'
+                            : 'bg-[#121614] border-[#282e2b] text-[#7e7a6f]'
+                        }`}
+                      >
+                        <MedalIcon className={`w-5 h-5 mt-0.5 shrink-0 ${isUnlocked ? tierColor : 'opacity-35'}`} />
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold truncate">{loc.title}</div>
+                          <div className="text-[11px] opacity-85 mt-0.5 leading-snug">{loc.description}</div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
 
           {activeTab === 'production' && (
             <Suspense

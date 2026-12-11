@@ -641,9 +641,12 @@ export function saveCampaignProgress(state: GameState): void {
       campaignObjects: state.campaignObjects,
       campaignItems: state.campaignItems,
       campaignClues: state.campaignClues,
+      ambientItems: state.ambientItems ?? [],
+      openedNiches: state.openedNiches ?? [],
       collectibles: state.collectibles,
       placedCollectibles: state.placedCollectibles,
       clearedLevels: state.clearedLevels,
+      alertsTriggered: state.alertsTriggered ?? 0,
       elapsedSeconds: state.elapsedSeconds,
     };
     window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(payload));
@@ -705,6 +708,22 @@ export function loadSavedCampaignPatch(): Partial<GameState> | null {
         );
       }
     }
+    // Sanitize optional v7/v1.1 arrays and counters cleanly
+    if (Array.isArray(candidate.ambientItems)) {
+      patch.ambientItems = candidate.ambientItems.filter((v): v is string => typeof v === 'string');
+    }
+    if (Array.isArray(candidate.openedNiches)) {
+      patch.openedNiches = candidate.openedNiches.filter((v): v is string => typeof v === 'string');
+    }
+    if (
+      typeof candidate.alertsTriggered === 'number' &&
+      Number.isFinite(candidate.alertsTriggered) &&
+      candidate.alertsTriggered >= 0
+    ) {
+      patch.alertsTriggered = Math.floor(candidate.alertsTriggered);
+    } else {
+      delete patch.alertsTriggered;
+    }
     // Coerce elapsedSeconds to a finite non-negative integer; drop a malformed value.
     const rawElapsed = candidate.elapsedSeconds;
     if (typeof rawElapsed === 'number' && Number.isFinite(rawElapsed) && rawElapsed >= 0) {
@@ -724,6 +743,100 @@ export function clearSavedCampaignProgress(): void {
     window.localStorage.removeItem(SAVE_STORAGE_KEY);
   } catch {
     // ignore
+  }
+}
+
+export function exportCampaignSaveJson(state: GameState): string {
+  return JSON.stringify(
+    {
+      schema: 'escape-room-campaign-save-v1.1',
+      exportedAt: new Date().toISOString(),
+      currentRoom: state.currentRoom,
+      visitedRooms: state.visitedRooms,
+      objects: state.objects,
+      inventory: state.inventory,
+      discoveredClues: state.discoveredClues,
+      campaignObjects: state.campaignObjects,
+      campaignItems: state.campaignItems,
+      campaignClues: state.campaignClues,
+      ambientItems: state.ambientItems ?? [],
+      openedNiches: state.openedNiches ?? [],
+      collectibles: state.collectibles,
+      placedCollectibles: state.placedCollectibles,
+      clearedLevels: state.clearedLevels,
+      alertsTriggered: state.alertsTriggered ?? 0,
+      elapsedSeconds: Math.floor(state.elapsedSeconds),
+    },
+    null,
+    2,
+  );
+}
+
+export function parseImportedCampaignSave(rawJson: string): Partial<GameState> | null {
+  try {
+    const parsed: unknown = JSON.parse(rawJson);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const candidate = parsed as Record<string, unknown>;
+    if (!CAMPAIGN_ROOMS[candidate.currentRoom as RoomId]) return null;
+    const prevKey = typeof window !== 'undefined' && window.localStorage
+      ? window.localStorage.getItem(SAVE_STORAGE_KEY)
+      : null;
+    // Validate via same strict rules without mutating storage until confirmed
+    const knownIdSets: Record<string, Set<string>> = {
+      inventory: new Set(Object.keys(ITEM_META)),
+      campaignItems: new Set(Object.keys(CAMPAIGN_ITEMS_META)),
+      discoveredClues: new Set(Object.keys(CLUE_META)),
+      campaignClues: new Set([...Object.keys(ALL_V7_CLUES), ...Object.keys(ALL_CAMPAIGN_CLUES)]),
+      collectibles: new Set(Object.keys(COLLECTIBLES_META)),
+      placedCollectibles: new Set(Object.keys(COLLECTIBLES_META)),
+      clearedLevels: new Set(CAMPAIGN_LEVELS.map((l) => l.id)),
+      visitedRooms: new Set(Object.keys(CAMPAIGN_ROOMS)),
+    };
+    const out: Partial<GameState> = {
+      currentRoom: candidate.currentRoom as RoomId,
+    };
+    for (const [key, known] of Object.entries(knownIdSets)) {
+      const list = candidate[key];
+      if (Array.isArray(list)) {
+        (out as Record<string, unknown>)[key] = list.filter(
+          (v): v is string => typeof v === 'string' && known.has(v),
+        );
+      }
+    }
+    if (Array.isArray(candidate.ambientItems)) {
+      out.ambientItems = candidate.ambientItems.filter((v): v is string => typeof v === 'string');
+    }
+    if (Array.isArray(candidate.openedNiches)) {
+      out.openedNiches = candidate.openedNiches.filter((v): v is string => typeof v === 'string');
+    }
+    if (candidate.objects && typeof candidate.objects === 'object' && !Array.isArray(candidate.objects)) {
+      out.objects = candidate.objects as GameState['objects'];
+    }
+    if (
+      candidate.campaignObjects &&
+      typeof candidate.campaignObjects === 'object' &&
+      !Array.isArray(candidate.campaignObjects)
+    ) {
+      out.campaignObjects = candidate.campaignObjects as Record<string, string>;
+    }
+    if (
+      typeof candidate.elapsedSeconds === 'number' &&
+      Number.isFinite(candidate.elapsedSeconds) &&
+      candidate.elapsedSeconds >= 0
+    ) {
+      out.elapsedSeconds = Math.floor(candidate.elapsedSeconds);
+    }
+    if (
+      typeof candidate.alertsTriggered === 'number' &&
+      Number.isFinite(candidate.alertsTriggered) &&
+      candidate.alertsTriggered >= 0
+    ) {
+      out.alertsTriggered = Math.floor(candidate.alertsTriggered);
+    }
+    void prevKey;
+    return out;
+  } catch {
+    return null;
   }
 }
 

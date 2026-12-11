@@ -102,7 +102,7 @@ const UI_ZH_HANT = {
   'title.continueBtn': '繼續先前進度',
   'title.mapBtn': '戰役章節地圖',
   'title.controlsDesktop':
-    'WASD 移動 · 拖曳滑鼠轉動視角 · 點擊或 E 鍵互動 · V 鍵近距檢視 · J 鍵戰役地圖與筆記 · P 鍵暫停與設定',
+    'WASD 移動 · 拖曳滑鼠轉動視角 · 點擊或 E 鍵互動 · V 鍵近距檢視 · J 鍵戰役地圖與筆記 · U 紫外燈 · B 書籤 · P 拍照 · Tab 指令 · Esc 暫停',
   'title.controlsMobile': '左下搖桿移動 · 滑動畫面轉動視角 · 點擊物件或右下按鈕互動',
 
   // Game HUD
@@ -122,7 +122,7 @@ const UI_ZH_HANT = {
   'hud.sfxOnTitle': '音效：開啟 [M]',
   'hud.sfxOffTitle': '音效：靜音 [M]',
   'hud.pauseAria': '暫停與設定',
-  'hud.pauseTitle': '暫停與設定 [P]',
+  'hud.pauseTitle': '暫停與設定 [Esc]',
   'hud.hintDismiss': '收起',
   'hud.hintFocus': '關注：{target}',
   'hud.hintNext': '更明確提示（{tier}/3）',
@@ -440,7 +440,7 @@ const UI_EN: Record<UiKey, string> = {
   'title.continueBtn': 'Continue Save',
   'title.mapBtn': 'Campaign Map',
   'title.controlsDesktop':
-    'WASD Move · Drag Mouse Look · Click / E Interact · V Close Inspect · J Map & Notes · P Pause & Settings',
+    'WASD Move · Drag Mouse Look · Click / E Interact · V Close Inspect · J Map & Notes · U UV Light · B Bookmark · P Photo · Tab Palette · Esc Pause',
   'title.controlsMobile': 'Left Stick Move · Drag Screen Look · Tap Object or Right Button to Interact',
 
   'hud.toggleObjectiveAria': 'Toggle objective banner',
@@ -459,7 +459,7 @@ const UI_EN: Record<UiKey, string> = {
   'hud.sfxOnTitle': 'SFX: On [M]',
   'hud.sfxOffTitle': 'SFX: Muted [M]',
   'hud.pauseAria': 'Pause & Settings',
-  'hud.pauseTitle': 'Pause & Settings [P]',
+  'hud.pauseTitle': 'Pause & Settings [Esc]',
   'hud.hintDismiss': 'Dismiss',
   'hud.hintFocus': 'Focus: {target}',
   'hud.hintNext': 'Clearer Hint ({tier}/3)',
@@ -781,7 +781,7 @@ const UI_JA: Record<UiKey, string> = {
   'hud.sfxOnTitle': '効果音：オン [M]',
   'hud.sfxOffTitle': '効果音：消音 [M]',
   'hud.pauseAria': '一時停止と設定',
-  'hud.pauseTitle': '一時停止と設定 [P]',
+  'hud.pauseTitle': '一時停止と設定 [Esc]',
   'hud.hintDismiss': '閉じる',
   'hud.hintFocus': '注目：{target}',
   'hud.hintNext': 'さらに詳しいヒント（{tier}/3）',

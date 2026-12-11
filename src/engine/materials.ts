@@ -74,6 +74,28 @@ export interface MaterialLibrary {
   archiveSlate: THREE.MeshStandardMaterial;
   archiveGold: THREE.MeshStandardMaterial;
   archiveVelvet: THREE.MeshStandardMaterial;
+  // v1.1.0 Director's Cut precision PBR materials
+  brushedSteel: THREE.MeshStandardMaterial;
+  agedCopper: THREE.MeshStandardMaterial;
+  enamelCream: THREE.MeshStandardMaterial;
+  leatherBound: THREE.MeshStandardMaterial;
+  frostedGlass: THREE.MeshPhysicalMaterial;
+  patinaBronze: THREE.MeshStandardMaterial;
+  agedOak: THREE.MeshStandardMaterial;
+  oxidizedZinc: THREE.MeshStandardMaterial;
+  amberGlass: THREE.MeshPhysicalMaterial;
+  brushedNickel: THREE.MeshStandardMaterial;
+  cobaltEnamel: THREE.MeshStandardMaterial;
+  weatheredTeak: THREE.MeshStandardMaterial;
+  frostedQuartz: THREE.MeshPhysicalMaterial;
+  copperVerdi: THREE.MeshStandardMaterial;
+  slateTile: THREE.MeshStandardMaterial;
+  mahoganyLacquer: THREE.MeshStandardMaterial;
+  crimsonBakelite: THREE.MeshStandardMaterial;
+  weatheredBrass: THREE.MeshStandardMaterial;
+  enamelIvory: THREE.MeshStandardMaterial;
+  gunmetalSteel: THREE.MeshStandardMaterial;
+  agedCanvas: THREE.MeshStandardMaterial;
   refreshTextures: () => void;
   dispose: () => void;
 }
@@ -2183,6 +2205,345 @@ export function createMaterialLibrary(
         metalness: 0.02,
       }),
     ),
+    brushedSteel: (() => {
+      const [c, ctx] = makeCanvas(256, 256);
+      const rand = mulberry32(8111);
+      ctx.fillStyle = '#73797e';
+      ctx.fillRect(0, 0, 256, 256);
+      for (let y = 0; y < 256; y += 2) {
+        const shade = 104 + Math.floor(rand() * 34);
+        ctx.fillStyle = `rgba(${shade}, ${shade + 4}, ${shade + 8}, 0.42)`;
+        ctx.fillRect(0, y, 256, 1);
+      }
+      drawNoiseOverlay(ctx, 256, 256, rand, 650, 'rgba(20,24,28,0.18)', 'rgba(220,228,236,0.14)', 1.5);
+      const map = finalizeTexture(c, true, 1, 1, maxAniso, textures);
+      return track(new THREE.MeshStandardMaterial({ map, roughness: 0.34, metalness: 0.86 }));
+    })(),
+    agedCopper: (() => {
+      const [c, ctx] = makeCanvas(256, 256);
+      const rand = mulberry32(8112);
+      ctx.fillStyle = '#8b5134';
+      ctx.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 18; i++) {
+        const x = rand() * 256;
+        const y = rand() * 256;
+        const r = 10 + rand() * 26;
+        const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+        g.addColorStop(0, 'rgba(62, 118, 102, 0.36)');
+        g.addColorStop(1, 'rgba(62, 118, 102, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      drawNoiseOverlay(ctx, 256, 256, rand, 800, 'rgba(42,20,12,0.22)', 'rgba(218,154,108,0.15)', 2);
+      const map = finalizeTexture(c, true, 1, 1, maxAniso, textures);
+      return track(new THREE.MeshStandardMaterial({ map, roughness: 0.44, metalness: 0.78 }));
+    })(),
+    enamelCream: track(
+      new THREE.MeshStandardMaterial({
+        color: 0xd8d0be,
+        roughness: 0.36,
+        metalness: 0.08,
+      }),
+    ),
+    leatherBound: track(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b221a,
+        roughness: 0.72,
+        metalness: 0.06,
+      }),
+    ),
+    frostedGlass: track(
+      new THREE.MeshPhysicalMaterial({
+        color: 0xdbe6ea,
+        roughness: 0.24,
+        metalness: 0.05,
+        transparent: true,
+        opacity: 0.44,
+        clearcoat: 0.65,
+      }),
+    ),
+    patinaBronze: (() => {
+      const [c, ctx] = makeCanvas(256, 256);
+      const rand = mulberry32(9201);
+      ctx.fillStyle = '#534632';
+      ctx.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 24; i++) {
+        const x = rand() * 256;
+        const y = rand() * 256;
+        const r = 12 + rand() * 28;
+        const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+        g.addColorStop(0, 'rgba(66, 128, 108, 0.34)');
+        g.addColorStop(1, 'rgba(66, 128, 108, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      drawNoiseOverlay(ctx, 256, 256, rand, 720, 'rgba(24,20,14,0.22)', 'rgba(196,166,104,0.16)', 2);
+      const map = finalizeTexture(c, true, 1, 1, maxAniso, textures);
+      return track(new THREE.MeshStandardMaterial({ map, roughness: 0.48, metalness: 0.72 }));
+    })(),
+    agedOak: (() => {
+      const [c, ctx] = makeCanvas(256, 256);
+      const rand = mulberry32(9202);
+      ctx.fillStyle = '#3f291c';
+      ctx.fillRect(0, 0, 256, 256);
+      for (let y = 0; y < 256; y += 3) {
+        const drift = Math.sin(y * 0.08) * 14;
+        ctx.strokeStyle = y % 6 === 0 ? 'rgba(22, 13, 8, 0.34)' : 'rgba(112, 74, 44, 0.22)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.bezierCurveTo(85, y + drift, 170, y - drift, 256, y);
+        ctx.stroke();
+      }
+      drawNoiseOverlay(ctx, 256, 256, rand, 620, 'rgba(18,10,6,0.2)', 'rgba(155,112,72,0.12)', 1.5);
+      const map = finalizeTexture(c, true, 1, 1, maxAniso, textures);
+      return track(new THREE.MeshStandardMaterial({ map, roughness: 0.64, metalness: 0.06 }));
+    })(),
+    oxidizedZinc: (() => {
+      const [c, ctx] = makeCanvas(256, 256);
+      const rand = mulberry32(9203);
+      ctx.fillStyle = '#5c6469';
+      ctx.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 40; i++) {
+        const x = rand() * 256;
+        const y = rand() * 256;
+        const w = 14 + rand() * 26;
+        const h = 10 + rand() * 22;
+        const shade = 78 + Math.floor(rand() * 38);
+        ctx.fillStyle = `rgba(${shade}, ${shade + 5}, ${shade + 9}, 0.28)`;
+        ctx.fillRect(x, y, w, h);
+      }
+      drawNoiseOverlay(ctx, 256, 256, rand, 750, 'rgba(22,26,29,0.2)', 'rgba(204,214,220,0.14)', 1.8);
+      const map = finalizeTexture(c, true, 1, 1, maxAniso, textures);
+      return track(new THREE.MeshStandardMaterial({ map, roughness: 0.52, metalness: 0.68 }));
+    })(),
+    amberGlass: track(
+      new THREE.MeshPhysicalMaterial({
+        color: 0xdca048,
+        emissive: new THREE.Color(0x6e410c),
+        emissiveIntensity: 0.28,
+        roughness: 0.18,
+        metalness: 0.04,
+        transparent: true,
+        opacity: 0.64,
+        clearcoat: 0.8,
+      }),
+    ),
+    brushedNickel: (() => {
+      const [c, ctx] = makeCanvas(256, 256);
+      const rand = mulberry32(91301);
+      ctx.fillStyle = '#aeb6bd';
+      ctx.fillRect(0, 0, 256, 256);
+      for (let y = 0; y < 256; y += 1) {
+        const shade = 158 + Math.floor((rand() - 0.5) * 34);
+        ctx.fillStyle = `rgb(${shade},${shade + 4},${shade + 9})`;
+        ctx.fillRect(0, y, 256, 1);
+      }
+      for (let i = 0; i < 180; i++) {
+        ctx.strokeStyle = rand() > 0.5 ? 'rgba(245,250,255,0.22)' : 'rgba(55,64,72,0.18)';
+        ctx.lineWidth = 0.7;
+        const y = rand() * 256;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(256, y + (rand() - 0.5) * 2);
+        ctx.stroke();
+      }
+      const map = finalizeTexture(c, true, 1, 1, maxAniso, textures);
+      return track(new THREE.MeshStandardMaterial({ map, roughness: 0.3, metalness: 0.86 }));
+    })(),
+    cobaltEnamel: (() => {
+      const [c, ctx] = makeCanvas(256, 256);
+      const rand = mulberry32(91302);
+      const grad = ctx.createLinearGradient(0, 0, 0, 256);
+      grad.addColorStop(0, '#22456c');
+      grad.addColorStop(0.5, '#193556');
+      grad.addColorStop(1, '#12263f');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 256, 256);
+      drawNoiseOverlay(ctx, 256, 256, rand, 620, 'rgba(8,14,24,0.25)', 'rgba(130,175,220,0.12)', 1.5);
+      for (let i = 0; i < 28; i++) {
+        ctx.fillStyle = 'rgba(42,36,30,0.65)';
+        ctx.beginPath();
+        ctx.arc(rand() * 256, rand() * 256, 1.2 + rand() * 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const map = finalizeTexture(c, true, 1, 1, maxAniso, textures);
+      return track(new THREE.MeshStandardMaterial({ map, roughness: 0.28, metalness: 0.26 }));
+    })(),
+    weatheredTeak: (() => {
+      const [c, ctx] = makeCanvas(256, 256);
+      const rand = mulberry32(91303);
+      ctx.fillStyle = '#4e3422';
+      ctx.fillRect(0, 0, 256, 256);
+      for (let y = 0; y < 256; y += 3) {
+        const wave = Math.sin(y * 0.11) * 10 + (rand() - 0.5) * 18;
+        const r = Math.max(30, Math.min(120, Math.floor(78 + wave)));
+        const g = Math.max(20, Math.min(86, Math.floor(52 + wave * 0.65)));
+        const b = Math.max(14, Math.min(62, Math.floor(34 + wave * 0.45)));
+        ctx.fillStyle = `rgb(${r},${g},${b})`;
+        ctx.fillRect(0, y, 256, 3);
+      }
+      drawNoiseOverlay(ctx, 256, 256, rand, 700, 'rgba(18,11,6,0.28)', 'rgba(155,112,72,0.14)', 1.4);
+      const map = finalizeTexture(c, true, 1, 1, maxAniso, textures);
+      return track(new THREE.MeshStandardMaterial({ map, roughness: 0.72, metalness: 0.05 }));
+    })(),
+    frostedQuartz: track(
+      new THREE.MeshPhysicalMaterial({
+        color: 0xd9e8f2,
+        emissive: new THREE.Color(0x1b2b36),
+        emissiveIntensity: 0.14,
+        roughness: 0.14,
+        metalness: 0.06,
+        transparent: true,
+        opacity: 0.42,
+        clearcoat: 0.85,
+      }),
+    ),
+    copperVerdi: (() => {
+      const [c, ctx] = makeCanvas(256, 256);
+      const rand = mulberry32(91401);
+      ctx.fillStyle = '#7e5236';
+      ctx.fillRect(0, 0, 256, 256);
+      // Verdigris patina blotches
+      for (let i = 0; i < 64; i++) {
+        const x = rand() * 256;
+        const y = rand() * 256;
+        const r = 6 + rand() * 22;
+        const g = ctx.createRadialGradient(x, y, 1, x, y, r);
+        g.addColorStop(0, 'rgba(72, 138, 118, 0.42)');
+        g.addColorStop(1, 'rgba(72, 138, 118, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      drawNoiseOverlay(ctx, 256, 256, rand, 650, 'rgba(26,18,12,0.22)', 'rgba(130,192,168,0.16)', 1.5);
+      const map = finalizeTexture(c, true, 1, 1, maxAniso, textures);
+      return track(new THREE.MeshStandardMaterial({ map, roughness: 0.48, metalness: 0.72 }));
+    })(),
+    slateTile: (() => {
+      const [c, ctx] = makeCanvas(256, 256);
+      const rand = mulberry32(91402);
+      ctx.fillStyle = '#2d3338';
+      ctx.fillRect(0, 0, 256, 256);
+      for (let y = 0; y < 256; y += 4) {
+        const v = 42 + Math.floor((rand() - 0.5) * 16);
+        ctx.fillStyle = `rgb(${v},${v + 5},${v + 10})`;
+        ctx.fillRect(0, y, 256, 4);
+      }
+      drawNoiseOverlay(ctx, 256, 256, rand, 720, 'rgba(12,15,18,0.26)', 'rgba(120,136,148,0.12)', 1.6);
+      const map = finalizeTexture(c, true, 1, 1, maxAniso, textures);
+      return track(new THREE.MeshStandardMaterial({ map, roughness: 0.82, metalness: 0.08 }));
+    })(),
+    mahoganyLacquer: (() => {
+      const [c, ctx] = makeCanvas(256, 256);
+      const rand = mulberry32(91403);
+      ctx.fillStyle = '#471f17';
+      ctx.fillRect(0, 0, 256, 256);
+      for (let y = 0; y < 256; y += 2) {
+        const wave = Math.sin(y * 0.14) * 9 + (rand() - 0.5) * 12;
+        const r = Math.max(36, Math.min(115, Math.floor(74 + wave)));
+        const g = Math.max(16, Math.min(54, Math.floor(31 + wave * 0.45)));
+        const b = Math.max(12, Math.min(44, Math.floor(23 + wave * 0.35)));
+        ctx.fillStyle = `rgb(${r},${g},${b})`;
+        ctx.fillRect(0, y, 256, 2);
+      }
+      drawNoiseOverlay(ctx, 256, 256, rand, 420, 'rgba(20,8,6,0.22)', 'rgba(162,88,68,0.12)', 1.2);
+      const map = finalizeTexture(c, true, 1, 1, maxAniso, textures);
+      return track(new THREE.MeshStandardMaterial({ map, roughness: 0.32, metalness: 0.12 }));
+    })(),
+    crimsonBakelite: (() => {
+      const [c, ctx] = makeCanvas(256, 256);
+      const rand = mulberry32(91404);
+      const grad = ctx.createLinearGradient(0, 0, 256, 256);
+      grad.addColorStop(0, '#6a2020');
+      grad.addColorStop(0.5, '#541818');
+      grad.addColorStop(1, '#3d1111');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 256, 256);
+      drawNoiseOverlay(ctx, 256, 256, rand, 480, 'rgba(18,5,5,0.24)', 'rgba(185,90,78,0.14)', 1.3);
+      const map = finalizeTexture(c, true, 1, 1, maxAniso, textures);
+      return track(new THREE.MeshStandardMaterial({ map, roughness: 0.24, metalness: 0.16 }));
+    })(),
+    weatheredBrass: (() => {
+      const [c, ctx] = makeCanvas(256, 256);
+      const rand = mulberry32(91501);
+      const grad = ctx.createLinearGradient(0, 0, 256, 256);
+      grad.addColorStop(0, '#b58d46');
+      grad.addColorStop(0.5, '#967134');
+      grad.addColorStop(1, '#6f5224');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 42; i++) {
+        ctx.strokeStyle = i % 2 === 0 ? 'rgba(235,205,135,0.16)' : 'rgba(42,30,14,0.22)';
+        ctx.lineWidth = 1 + rand() * 1.6;
+        ctx.beginPath();
+        const y = rand() * 256;
+        ctx.moveTo(0, y);
+        ctx.lineTo(256, y + (rand() - 0.5) * 14);
+        ctx.stroke();
+      }
+      drawNoiseOverlay(ctx, 256, 256, rand, 520, 'rgba(30,22,10,0.22)', 'rgba(240,210,145,0.14)', 1.2);
+      const map = finalizeTexture(c, true, 1, 1, maxAniso, textures);
+      return track(new THREE.MeshStandardMaterial({ map, roughness: 0.34, metalness: 0.78 }));
+    })(),
+    enamelIvory: (() => {
+      const [c, ctx] = makeCanvas(256, 256);
+      const rand = mulberry32(91502);
+      ctx.fillStyle = '#ddd6c5';
+      ctx.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 18; i++) {
+        ctx.strokeStyle = 'rgba(92,82,66,0.22)';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        const sx = rand() * 256;
+        const sy = rand() * 256;
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + (rand() - 0.5) * 44, sy + (rand() - 0.5) * 44);
+        ctx.stroke();
+      }
+      drawNoiseOverlay(ctx, 256, 256, rand, 360, 'rgba(70,62,48,0.12)', 'rgba(255,252,244,0.2)', 1.1);
+      const map = finalizeTexture(c, true, 1, 1, maxAniso, textures);
+      return track(new THREE.MeshStandardMaterial({ map, roughness: 0.22, metalness: 0.08 }));
+    })(),
+    gunmetalSteel: (() => {
+      const [c, ctx] = makeCanvas(256, 256);
+      const rand = mulberry32(91503);
+      const grad = ctx.createLinearGradient(0, 0, 256, 256);
+      grad.addColorStop(0, '#3e474e');
+      grad.addColorStop(0.5, '#2d353c');
+      grad.addColorStop(1, '#1e242a');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 64; i++) {
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(170,195,215,0.08)' : 'rgba(10,14,18,0.18)';
+        ctx.fillRect(0, rand() * 256, 256, 1.5);
+      }
+      drawNoiseOverlay(ctx, 256, 256, rand, 460, 'rgba(12,16,20,0.25)', 'rgba(175,195,210,0.1)', 1.2);
+      const map = finalizeTexture(c, true, 1, 1, maxAniso, textures);
+      return track(new THREE.MeshStandardMaterial({ map, roughness: 0.36, metalness: 0.84 }));
+    })(),
+    agedCanvas: (() => {
+      const [c, ctx] = makeCanvas(256, 256);
+      const rand = mulberry32(91504);
+      ctx.fillStyle = '#a89a7c';
+      ctx.fillRect(0, 0, 256, 256);
+      for (let y = 0; y < 256; y += 6) {
+        ctx.fillStyle = y % 12 === 0 ? 'rgba(65,55,38,0.13)' : 'rgba(235,224,196,0.1)';
+        ctx.fillRect(0, y, 256, 2);
+      }
+      for (let x = 0; x < 256; x += 6) {
+        ctx.fillStyle = x % 12 === 0 ? 'rgba(65,55,38,0.11)' : 'rgba(235,224,196,0.08)';
+        ctx.fillRect(x, 0, 2, 256);
+      }
+      drawNoiseOverlay(ctx, 256, 256, rand, 500, 'rgba(58,46,28,0.18)', 'rgba(240,228,200,0.14)', 1.3);
+      const map = finalizeTexture(c, true, 1, 1, maxAniso, textures);
+      return track(new THREE.MeshStandardMaterial({ map, roughness: 0.86, metalness: 0.02 }));
+    })(),
     refreshTextures: () => {
       textures.forEach((t) => {
         t.needsUpdate = true;

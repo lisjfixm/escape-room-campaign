@@ -1,9 +1,12 @@
-import React, { useRef } from 'react';
+import { CHAPTER_BGM_TRACKS } from '../engine/audio';
+import React, { useRef, useState } from 'react';
 import { GameState, LevelId, RoomId } from '../game/types';
 import { CAMPAIGN_ROOMS } from '../game/campaignData';
 import { QualityTier, UserSettings } from '../game/settings';
 import { useI18n } from '../game/i18nContext';
-import { ChaptersIcon } from './Icons';
+import { getLocalizedLevel } from '../game/i18n';
+import { ChaptersIcon, Cube3dIcon } from './Icons';
+import { exportCampaignSaveJson } from '../game/campaignState';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { useModalFocusTrap } from './useModalFocusTrap';
 import {
@@ -20,12 +23,16 @@ interface StatusModalProps {
   autoPlayEnabled?: boolean;
   onToggleAutoPlay?: () => void;
   onUpdateSettings: (patch: Partial<UserSettings>) => void;
+  onAuditionBgm?: (levelId: LevelId | null) => void;
+  auditionTrackId?: LevelId | null;
   onResume: () => void;
   onRestart: () => void;
   onReturnTitle: () => void;
   onContinueNextLevel: (nextRoom: RoomId) => void;
   onOpenChapterSelect: (initialLevel?: LevelId) => void;
   onOpenCampaignMap: () => void;
+  onOpenModelGallery?: () => void;
+  onImportSaveJson?: (rawJson: string) => boolean;
 }
 
 export const StatusModal: React.FC<StatusModalProps> = ({
@@ -34,15 +41,21 @@ export const StatusModal: React.FC<StatusModalProps> = ({
   autoPlayEnabled = false,
   onToggleAutoPlay,
   onUpdateSettings,
+  onAuditionBgm,
+  auditionTrackId = null,
   onResume,
   onRestart,
   onReturnTitle,
   onContinueNextLevel,
   onOpenChapterSelect,
   onOpenCampaignMap,
+  onOpenModelGallery,
+  onImportSaveJson,
 }) => {
-  const { t, levelText, roomText } = useI18n();
+  const { t, lang: language, levelText, roomText } = useI18n();
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [ioNotice, setIoNotice] = useState<string | null>(null);
   const isOpen = state.phase === 'paused' || state.phase === 'gameover';
 
   useModalFocusTrap(dialogRef, isOpen, state.phase);
@@ -289,6 +302,305 @@ export const StatusModal: React.FC<StatusModalProps> = ({
                 ))}
               </div>
             </div>
+
+            {/* v1.1.0 Camera FOV Slider */}
+            <div className="flex flex-col gap-1.5 pt-2 border-t border-[#29302c]">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <label htmlFor="fov-slider" className="text-[#e0dacb]">
+                  {language === 'en' ? 'Camera FOV' : language === 'ja' ? '視野角 FOV' : language === 'zh-Hans' ? '镜头视野角 (FOV)' : '鏡頭視野角 (FOV)'}
+                </label>
+                <span className="font-mono-tabular text-[11px] text-[#e0c48b]">
+                  {settings.fov}°
+                </span>
+              </div>
+              <input
+                id="fov-slider"
+                type="range"
+                min={55}
+                max={85}
+                step={1}
+                value={settings.fov}
+                onChange={(e) => onUpdateSettings({ fov: Number(e.target.value) })}
+                className="w-full archival-range cursor-pointer"
+              />
+            </div>
+
+            {/* v1.1.0 Head-Bob Toggle + Crosshair Style + Difficulty Preset */}
+            <div className="flex items-center justify-between gap-2 text-xs pt-2 border-t border-[#29302c]">
+              <span className="text-[#e0dacb]">
+                {language === 'en' ? 'Head-Bob Motion' : language === 'ja' ? '歩行揺れ' : language === 'zh-Hans' ? '行走镜头晃动' : '行走鏡頭晃動'}
+              </span>
+              <button
+                type="button"
+                aria-pressed={settings.headBobEnabled}
+                onClick={() => onUpdateSettings({ headBobEnabled: !settings.headBobEnabled })}
+                className={`min-h-[34px] px-3 border text-[11px] cursor-pointer transition-colors ${
+                  settings.headBobEnabled
+                    ? 'archival-btn-brass text-[#faf0d9]'
+                    : 'archival-btn text-[#9b968a]'
+                }`}
+              >
+                {settings.headBobEnabled ? t('status.toggleOn') : t('status.volumeOff')}
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-2 border-t border-[#29302c]">
+              <span className="text-[#e0dacb]">
+                {language === 'en' ? 'Crosshair' : language === 'ja' ? '照準スタイル' : language === 'zh-Hans' ? '准心样式' : '準心樣式'}
+              </span>
+              <div className="inline-flex border border-[#3c433e] divide-x divide-[#323834]">
+                {(['archival', 'minimal', 'precision'] as const).map((style) => (
+                  <button
+                    key={style}
+                    type="button"
+                    aria-pressed={settings.crosshairStyle === style}
+                    onClick={() => onUpdateSettings({ crosshairStyle: style })}
+                    className={`min-h-[32px] px-2.5 text-[11px] cursor-pointer transition-colors ${
+                      settings.crosshairStyle === style
+                        ? 'bg-[#544026] text-[#faf1dc]'
+                        : 'bg-[#141816] text-[#a5a094] hover:text-[#e6dfd0]'
+                    }`}
+                  >
+                    {style === 'archival'
+                      ? language === 'en' ? 'Brass' : '黃銅'
+                      : style === 'minimal'
+                        ? language === 'en' ? 'Dot' : '極簡'
+                        : language === 'en' ? 'Cross' : '精密'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* v1.4.0 High-Contrast Accessibility Reticle Toggle */}
+            <div className="flex items-center justify-between gap-2 text-xs pt-2 border-t border-[#29302c]">
+              <span className="text-[#e0dacb]">
+                {language === 'en'
+                  ? 'High-Contrast Reticle'
+                  : language === 'ja'
+                    ? '高コントラスト照準'
+                    : language === 'zh-Hans'
+                      ? '高对比度准心'
+                      : '高對比度準心'}
+              </span>
+              <button
+                type="button"
+                data-testid="settings-high-contrast-reticle"
+                aria-pressed={settings.highContrastReticle}
+                onClick={() =>
+                  onUpdateSettings({ highContrastReticle: !settings.highContrastReticle })
+                }
+                className={`min-h-[34px] px-3 border text-[11px] cursor-pointer transition-colors ${
+                  settings.highContrastReticle
+                    ? 'archival-btn-brass text-[#faf0d9]'
+                    : 'archival-btn text-[#9b968a]'
+                }`}
+              >
+                {settings.highContrastReticle ? t('status.toggleOn') : t('status.volumeOff')}
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-2 border-t border-[#29302c]">
+              <span className="text-[#e0dacb]">
+                {language === 'en' ? 'Difficulty' : language === 'ja' ? '難易度' : language === 'zh-Hans' ? '游戏难度' : '遊戲難度'}
+              </span>
+              <div className="inline-flex border border-[#3c433e] divide-x divide-[#323834]">
+                {(['explorer', 'standard', 'hardcore'] as const).map((diff) => (
+                  <button
+                    key={diff}
+                    type="button"
+                    aria-pressed={settings.difficulty === diff}
+                    onClick={() => onUpdateSettings({ difficulty: diff })}
+                    className={`min-h-[32px] px-2.5 text-[11px] cursor-pointer transition-colors ${
+                      settings.difficulty === diff
+                        ? 'bg-[#544026] text-[#faf1dc]'
+                        : 'bg-[#141816] text-[#a5a094] hover:text-[#e6dfd0]'
+                    }`}
+                  >
+                    {diff === 'explorer'
+                      ? language === 'en' ? 'Explorer' : '探索'
+                      : diff === 'standard'
+                        ? language === 'en' ? 'Standard' : '標準'
+                        : language === 'en' ? 'Hardcore' : '硬派'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* v1.5.0 Acoustic EQ Profile */}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-2 border-t border-[#29302c]">
+              <span className="text-[#e0dacb]">
+                {language === 'en'
+                  ? 'Acoustic EQ Profile'
+                  : language === 'ja'
+                    ? '音響イコライザー'
+                    : language === 'zh-Hans'
+                      ? '声学均衡模式'
+                      : '聲學均衡模式'}
+              </span>
+              <div className="inline-flex border border-[#3c433e] divide-x divide-[#323834]">
+                {(['balanced', 'night', 'forensic'] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    data-testid={`settings-acoustic-${mode}`}
+                    aria-pressed={settings.acousticProfile === mode}
+                    onClick={() => onUpdateSettings({ acousticProfile: mode })}
+                    className={`min-h-[32px] px-2.5 text-[11px] cursor-pointer transition-colors ${
+                      settings.acousticProfile === mode
+                        ? 'bg-[#544026] text-[#faf1dc]'
+                        : 'bg-[#141816] text-[#a5a094] hover:text-[#e6dfd0]'
+                    }`}
+                  >
+                    {mode === 'balanced'
+                      ? language === 'en' ? 'Balanced' : language === 'ja' ? '標準' : '均衡'
+                      : mode === 'night'
+                        ? language === 'en' ? 'Night' : language === 'ja' ? '深夜' : '深夜'
+                        : language === 'en' ? 'Forensic' : language === 'ja' ? '鑑識' : '鑑識'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* v1.2.0 Visual Film Color Filter */}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-2 border-t border-[#29302c]">
+              <span className="text-[#e0dacb]">
+                {language === 'en' ? 'Film Color Grade' : language === 'ja' ? 'フィルム色調' : language === 'zh-Hans' ? '画面色温滤镜' : '畫面色溫濾鏡'}
+              </span>
+              <div className="inline-flex border border-[#3c433e] divide-x divide-[#323834]">
+                {(['standard', 'noir', 'phosphor', 'sepia'] as const).map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    aria-pressed={settings.visualFilter === preset}
+                    onClick={() => onUpdateSettings({ visualFilter: preset })}
+                    className={`min-h-[32px] px-2 text-[11px] cursor-pointer transition-colors ${
+                      settings.visualFilter === preset
+                        ? 'bg-[#544026] text-[#faf1dc]'
+                        : 'bg-[#141816] text-[#a5a094] hover:text-[#e6dfd0]'
+                    }`}
+                  >
+                    {preset === 'standard'
+                      ? language === 'en' ? 'Std' : '標準'
+                      : preset === 'noir'
+                        ? language === 'en' ? 'Noir' : '黑白'
+                        : preset === 'phosphor'
+                          ? language === 'en' ? 'CRT' : '螢光'
+                          : language === 'en' ? 'Sepia' : '棕褐'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* v1.3.0 Field Radio — Archival BGM Audition Jukebox */}
+            {onAuditionBgm && (
+              <div className="flex flex-col gap-2 text-xs pt-2.5 border-t border-[#29302c]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#e0dacb] font-medium">
+                    {language === 'en'
+                      ? 'Field Radio · Campaign BGM Jukebox'
+                      : language === 'ja'
+                        ? 'フィールドラジオ・戦役BGM試聴'
+                        : language === 'zh-Hans'
+                          ? '现场电台 · 七章原声试听机'
+                          : '現場電台 · 七章原聲試聽機'}
+                  </span>
+                  {auditionTrackId && (
+                    <button
+                      type="button"
+                      onClick={() => onAuditionBgm(null)}
+                      className="px-2 py-0.5 border border-[#4a4232] bg-[#1b1913] text-[10px] text-[#e5be70] cursor-pointer hover:bg-[#2a2419]"
+                    >
+                      {language === 'en' ? 'Auto Chapter' : language === 'ja' ? '章自動へ戻す' : '恢復自動章節配樂'}
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  {CHAPTER_BGM_TRACKS.map((track) => {
+                    const active = auditionTrackId === track.key;
+                    const label = getLocalizedLevel(track.key as LevelId, language).shortName;
+                    return (
+                      <button
+                        key={track.key}
+                        type="button"
+                        data-testid={`field-radio-${track.key}`}
+                        onClick={() => onAuditionBgm(active ? null : (track.key as LevelId))}
+                        className={`px-2 py-1.5 text-left border text-[10px] truncate cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-[#3d301d] border-[#d6ab5e] text-[#faf1dc]'
+                            : 'bg-[#121614] border-[#2a312d] text-[#b4aea0] hover:bg-[#19201c] hover:text-[#eee8da]'
+                        }`}
+                        title={label}
+                      >
+                        <span className="font-mono-tabular text-[#d1a95e] mr-1">{track.key}</span>
+                        <span>{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Save JSON Export / Import */}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-2 border-t border-[#29302c]">
+              <span className="text-[#e0dacb]">
+                {language === 'en' ? 'Save Archive (JSON)' : language === 'ja' ? 'セーブデータ入出力' : language === 'zh-Hans' ? '存档备份 (JSON)' : '存檔備份 (JSON)'}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const blob = new Blob([exportCampaignSaveJson(state)], {
+                      type: 'application/json',
+                    });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = 'escape-room-campaign-v1.5.0-save.json';
+                    a.click();
+                    URL.revokeObjectURL(url);
+                    setIoNotice(language === 'en' ? 'Exported!' : '已匯出 JSON');
+                  }}
+                  className="min-h-[32px] px-2.5 archival-btn text-[11px] text-[#e0dad0] cursor-pointer"
+                >
+                  {language === 'en' ? 'Export' : '匯出'}
+                </button>
+                {onImportSaveJson && (
+                  <>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="application/json,.json"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          const ok = onImportSaveJson(String(reader.result || ''));
+                          setIoNotice(
+                            ok
+                              ? language === 'en' ? 'Imported!' : '已還原存檔'
+                              : language === 'en' ? 'Invalid save file' : '無效的存檔檔案',
+                          );
+                        };
+                        reader.readAsText(file);
+                        e.target.value = '';
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="min-h-[32px] px-2.5 archival-btn text-[11px] text-[#e0dad0] cursor-pointer"
+                    >
+                      {language === 'en' ? 'Import' : '匯入'}
+                    </button>
+                  </>
+                )}
+              </div>
+              {ioNotice && (
+                <div className="w-full text-[11px] text-[#8fd4a4] text-right">{ioNotice}</div>
+              )}
+            </div>
           </div>
 
           <div className="mt-4 flex flex-col gap-2">
@@ -320,6 +632,24 @@ export const StatusModal: React.FC<StatusModalProps> = ({
                 {t('title.mapBtn')}
               </button>
             </div>
+            {onOpenModelGallery && (
+              <button
+                type="button"
+                onClick={onOpenModelGallery}
+                className="w-full py-2.5 min-h-[44px] px-3 archival-btn text-[#d8e6ef] text-sm cursor-pointer flex items-center justify-center gap-2"
+              >
+                <Cube3dIcon className="w-4 h-4 text-[#9cc6e0]" />
+                <span>
+                  {language === 'en'
+                    ? '3D Craft Model Gallery'
+                    : language === 'ja'
+                      ? '3Dモデル展覧室'
+                      : language === 'zh-Hans'
+                        ? '3D 精细模型展厅'
+                        : '3D 精細模型展廳'}
+                </span>
+              </button>
+            )}
             <div className="flex gap-2">
               <button
                 type="button"

@@ -932,6 +932,16 @@ export class PrisonAudioEngine {
     const cfg = BGM_TRACKS[key];
     const url = resolveBgmAssetUrl(cfg.file);
 
+    if (
+      typeof window !== 'undefined' &&
+      window.location &&
+      (window.location.protocol === 'about:' ||
+        window.location.protocol === 'data:' ||
+        window.location.protocol === 'blob:' ||
+        window.location.protocol === 'file:')
+    ) {
+      return Promise.resolve(null);
+    }
     const promise = fetch(url)
       .then((res) => {
         if (!res.ok) {
@@ -1879,6 +1889,24 @@ export class PrisonAudioEngine {
         [293.66, 369.99, 440, 587.33, 739.99].forEach((freq, idx) => {
           tone('triangle', freq, freq, 0.55, 0.16, idx * 0.11);
         });
+        break;
+      case 'forensic_pulse':
+        tone('sine', 168, 520, 0.42, 0.14, 0);
+        tone('triangle', 336, 184, 0.65, 0.11, 0.08);
+        tone('sine', 740, 680, 0.38, 0.06, 0.14);
+        break;
+      case 'shutter':
+        tone('square', 920, 240, 0.045, 0.12, 0);
+        tone('triangle', 540, 180, 0.06, 0.1, 0.055);
+        break;
+      case 'achievement_unlock':
+        [392.0, 493.88, 587.33, 783.99].forEach((freq, idx) => {
+          tone('triangle', freq, freq * 1.003, 0.36, 0.13, idx * 0.075);
+        });
+        break;
+      case 'uv_switch':
+        tone('square', 780, 1180, 0.04, 0.09, 0);
+        tone('sine', 420, 640, 0.14, 0.07, 0.035);
         break;
     }
   }

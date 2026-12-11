@@ -6,7 +6,9 @@ import { LevelId } from '../game/types';
 import {
   AutoPlayIcon,
   ChaptersIcon,
+  Cube3dIcon,
   MapIcon,
+  MedalIcon,
   MusicIcon,
   SoundIcon,
   TitleEmblemSvg,
@@ -25,6 +27,10 @@ interface TitleOverlayProps {
   sfxEnabled?: boolean;
   onToggleBgm?: () => void;
   onToggleSfx?: () => void;
+  onOpenModelGallery?: () => void;
+  onOpenAchievements?: () => void;
+  unlockedAchievementsCount?: number;
+  totalAchievementsCount?: number;
 }
 
 export const TitleOverlay: React.FC<TitleOverlayProps> = ({
@@ -38,8 +44,22 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
   sfxEnabled = true,
   onToggleBgm,
   onToggleSfx,
+  onOpenModelGallery,
+  onOpenAchievements,
+  unlockedAchievementsCount = 0,
+  totalAchievementsCount = 84,
 }) => {
-  const { t, levelText } = useI18n();
+  const { t, levelText, lang: language } = useI18n();
+  const galleryLabel =
+    language === 'en' ? '3D Gallery' : language === 'ja' ? '3D展覧室' : language === 'zh-Hans' ? '3D 模型展厅' : '3D 模型展廳';
+  const medalsLabel =
+    language === 'en'
+      ? `Medals ${unlockedAchievementsCount}/${totalAchievementsCount}`
+      : language === 'ja'
+        ? `勲章 ${unlockedAchievementsCount}/${totalAchievementsCount}`
+        : language === 'zh-Hans'
+          ? `勋章 ${unlockedAchievementsCount}/${totalAchievementsCount}`
+          : `勳章 ${unlockedAchievementsCount}/${totalAchievementsCount}`;
 
   return (
     <div
@@ -55,6 +75,12 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
       {/* Top row: quiet unboxed archival metadata + language selector + independent BGM/SFX switches */}
       <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2 sm:gap-3 font-display-serif text-xs sm:text-[13px] tracking-kicker text-[#cec5b1]">
+          <span
+            data-testid="title-version-badge"
+            className="font-mono-tabular text-[10px] sm:text-[11px] px-2 py-0.5 bg-[#2a2115]/90 border border-[#c89d54]/75 text-[#f0ce84] tracking-[0.14em]"
+          >
+            v1.5.0 · DIRECTOR&apos;S CUT
+          </span>
           <span>{t('title.metaRooms')}</span>
           <span aria-hidden="true" className="text-[#b38c4c] text-[10px]">◇</span>
           <span>{t('title.metaRelics')}</span>
@@ -237,6 +263,36 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
             <MapIcon className="w-4 h-4 text-[#d1a95e]" />
             <span>{t('title.mapBtn')}</span>
           </button>
+
+          {onOpenModelGallery && (
+            <button
+              type="button"
+              data-testid="title-model-gallery-btn"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onOpenModelGallery();
+              }}
+              className="relative px-4 py-3.5 min-h-[50px] archival-btn text-[#d8e6ef] text-sm tracking-cta flex items-center gap-2 cursor-pointer whitespace-nowrap"
+            >
+              <Cube3dIcon className="w-4 h-4 text-[#9cc6e0]" />
+              <span>{galleryLabel}</span>
+            </button>
+          )}
+
+          {onOpenAchievements && (
+            <button
+              type="button"
+              data-testid="title-achievements-btn"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onOpenAchievements();
+              }}
+              className="relative px-4 py-3.5 min-h-[50px] archival-btn text-[#f0e4ca] text-sm tracking-cta flex items-center gap-2 cursor-pointer whitespace-nowrap"
+            >
+              <MedalIcon className="w-4 h-4 text-[#e5be70]" />
+              <span className="font-mono-tabular">{medalsLabel}</span>
+            </button>
+          )}
         </div>
       </div>
 

@@ -45,6 +45,19 @@ import {
 } from '../game/inspectCamera';
 import { computeFlashlightFrame } from '../game/flashlightFeel';
 import { shortestAngleDeltaDeg, yawToBearingDeg } from '../game/compassMath';
+import {
+  FLASHLIGHT_BEAM_PRESETS,
+  FlashlightBeamMode,
+  createInitialPostureState,
+  createInitialPulseState,
+  DIFFICULTY_TUNING,
+  ForensicPulseState,
+  PlayerPostureState,
+  stepForensicPulse,
+  stepPlayerPosture,
+  triggerForensicPulse as triggerPulseMath,
+} from '../game/playerMechanics';
+import { createHandheldFlashlightViewmodel, FlashlightViewmodelRig } from './v8ModelCraft';
 
 export interface EngineHoverInfo {
   objectId: string;
@@ -76,6 +89,18 @@ export interface EngineCallbacks {
     fromRoom: RoomId,
   ) => void;
   onHeadingChange?: (bearingDeg: number) => void;
+  onPostureChange?: (posture: {
+    crouching: boolean;
+    sprinting: boolean;
+    zooming: boolean;
+    stamina: number;
+    exhausted: boolean;
+  }) => void;
+  onPulseChange?: (pulse: {
+    active: boolean;
+    cooldownRemaining: number;
+    cooldownTotal: number;
+  }) => void;
 }
 
 interface MountedNeighbor {
@@ -246,6 +271,24 @@ export class PrisonEngine {
   private hoverReticle: THREE.LineSegments;
   private hoverGlintLight: THREE.PointLight;
   private hoverKind: 'action' | 'inspect' | 'dual' = 'action';
+
+  // v1.1.0 First-person 3D held flashlight viewmodel, crouch/sprint/zoom posture, 3D forensic pulse & photo mode
+  private flashlightViewmodel: FlashlightViewmodelRig;
+  private posture: PlayerPostureState = createInitialPostureState();
+  private crouchToggled = false;
+  private wantsZoomMouse = false;
+  private lastReportedPostureKey = '';
+  private pulseState: ForensicPulseState = createInitialPulseState();
+  private pulseRingMesh: THREE.Mesh;
+  private pulseRingMat: THREE.MeshBasicMaterial;
+  private lastReportedPulseKey = '';
+  private photoModeActive = false;
+  private inputLocked = false;
+  private flashlightMode: FlashlightBeamMode = 'warm';
+  private fpsAccumTime = 0;
+  private fpsAccumFrames = 0;
+  private smoothedFps = 60;
+  private photoFovOverride: number | null = null;
 
   // Smooth Close-Up Inspection Camera State (v3 section 0.10 + v7 pinch-zoom)
   private inspectMode: InspectMode = 'idle';
@@ -483,6 +526,31 @@ export class PrisonEngine {
     this.hoverGlintLight.name = 'static_hover_glint_light';
     this.scene.add(this.hoverGlintLight);
 
+    // v1.1.0 3D Vintage Handheld Flashlight Viewmodel anchored to lower-right camera frame
+    this.flashlightViewmodel = createHandheldFlashlightViewmodel(this.mats);
+    this.flashlightViewmodel.root.position.set(0.24, -0.22, -0.34);
+    this.flashlightViewmodel.root.rotation.set(0.06, -0.09, 0.04);
+    this.flashlightViewmodel.root.visible = false;
+    this.camera.add(this.flashlightViewmodel.root);
+
+    // v1.1.0 3D World-Space Forensic Sonar Pulse Ring
+    this.pulseRingMat = new THREE.MeshBasicMaterial({
+      color: 0xe8c170,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const pulseGeo = new THREE.RingGeometry(0.92, 1.0, 48);
+    this.pulseRingMesh = new THREE.Mesh(pulseGeo, this.pulseRingMat);
+    this.pulseRingMesh.rotation.x = -Math.PI / 2;
+    this.pulseRingMesh.position.y = 0.08;
+    this.pulseRingMesh.visible = false;
+    this.pulseRingMesh.renderOrder = 8;
+    this.pulseRingMesh.name = 'static_forensic_pulse_ring';
+    this.scene.add(this.pulseRingMesh);
+
     // Load initial room asynchronously via chapter code-splitting
     void this.loadRoom(initialState.currentRoom, initialState.entryPortalId);
     this.syncState(initialState);
@@ -531,6 +599,133 @@ export class PrisonEngine {
       this.composer.addPass(new OutputPass());
     }
     this.handleResize();
+  }
+
+  public triggerForensicPulse(): { triggered: boolean; nearbyCount: number } {
+    if (this.disposed || !this.activeRoom || this.currentState.phase !== 'playing') {
+      return { triggered: false, nearbyCount: 0 };
+    }
+    const diff = this.userSettings.difficulty ?? 'standard';
+    const res = triggerPulseMath(this.pulseState, diff);
+    if (!res.triggered) {
+      return { triggered: false, nearbyCount: 0 };
+    }
+    this.pulseState = res.state;
+    this.pulseRingMesh.position.set(this.playerPos.x, 0.09, this.playerPos.z);
+    this.pulseRingMesh.scale.set(this.pulseState.radius, this.pulseState.radius, 1);
+    this.pulseRingMat.opacity = this.pulseState.opacity;
+    this.pulseRingMesh.visible = true;
+
+    const radius = DIFFICULTY_TUNING[diff].pulseRadiusM;
+    let nearbyCount = 0;
+    const tmp = new THREE.Vector3();
+    for (const it of this.activeRoom.interactables) {
+      if (!it.mesh.visible) continue;
+      it.mesh.getWorldPosition(tmp);
+      if (tmp.distanceTo(this.playerPos) <= radius) {
+        nearbyCount++;
+      }
+    }
+    this.callbacks.onPulseChange?.({
+      active: true,
+      cooldownRemaining: this.pulseState.cooldownRemaining,
+      cooldownTotal: this.pulseState.cooldownTotal,
+    });
+    return { triggered: true, nearbyCount };
+  }
+
+  public setInputLocked(locked: boolean) {
+    this.inputLocked = locked;
+    if (locked) {
+      this.keys.clear();
+      this.virtualFwd = 0;
+      this.virtualStrafe = 0;
+      this.lookPointerId = null;
+      this.wantsZoomMouse = false;
+    }
+  }
+
+  public setFlashlightMode(mode: FlashlightBeamMode) {
+    this.flashlightMode = mode;
+    const preset = FLASHLIGHT_BEAM_PRESETS[mode] ?? FLASHLIGHT_BEAM_PRESETS.warm;
+    this.flashlight.color.setHex(preset.colorHex);
+    this.flashlightBounce.color.setHex(preset.bounceHex);
+    this.flashlightViewmodel.setBeamMode(mode);
+  }
+
+  public getPerformanceTelemetry(): { fps: number; drawCalls: number; triangles: number } {
+    return {
+      fps: Math.round(this.smoothedFps),
+      drawCalls: this.renderer.info.render.calls,
+      triangles: this.renderer.info.render.triangles,
+    };
+  }
+
+  public setPhotoMode(active: boolean) {
+    this.photoModeActive = active;
+    if (active) {
+      this.keys.clear();
+      this.wantsZoomMouse = false;
+    } else {
+      this.photoFovOverride = null;
+      this.camera.fov = THREE.MathUtils.clamp(this.userSettings.fov || 64, 55, 85);
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  public setPhotoFov(fov: number | null) {
+    this.photoFovOverride = fov === null ? null : THREE.MathUtils.clamp(fov, 28, 92);
+  }
+
+  public captureScreenshot(options?: { cssFilter?: string; watermarkText?: string }): string | null {
+    if (this.disposed || this.contextLost) return null;
+    try {
+      if (this.composer) {
+        this.composer.render();
+      } else {
+        this.renderer.render(this.scene, this.camera);
+      }
+      const glCanvas = this.renderer.domElement;
+      const cssFilter = options?.cssFilter && options.cssFilter !== 'none' ? options.cssFilter : '';
+      const watermark = options?.watermarkText?.trim() ?? '';
+      if (!cssFilter && !watermark) {
+        return glCanvas.toDataURL('image/png');
+      }
+      const out = document.createElement('canvas');
+      out.width = glCanvas.width;
+      out.height = glCanvas.height;
+      const ctx = out.getContext('2d');
+      if (!ctx) return glCanvas.toDataURL('image/png');
+      if (cssFilter) {
+        ctx.filter = cssFilter;
+      }
+      ctx.drawImage(glCanvas, 0, 0, out.width, out.height);
+      ctx.filter = 'none';
+      if (watermark) {
+        const pad = Math.max(18, Math.round(out.width * 0.018));
+        ctx.font = `600 ${Math.max(13, Math.round(out.width * 0.014))}px monospace`;
+        const metrics = ctx.measureText(watermark);
+        const boxW = metrics.width + 24;
+        const boxH = Math.max(28, Math.round(out.width * 0.028));
+        const bx = out.width - boxW - pad;
+        const by = out.height - boxH - pad;
+        ctx.fillStyle = 'rgba(12, 16, 14, 0.78)';
+        ctx.fillRect(bx, by, boxW, boxH);
+        ctx.strokeStyle = 'rgba(209, 169, 94, 0.75)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(bx, by, boxW, boxH);
+        ctx.fillStyle = '#efe5cf';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(watermark, bx + 12, by + boxH / 2);
+      }
+      return out.toDataURL('image/png');
+    } catch {
+      return null;
+    }
+  }
+
+  public toggleCrouch() {
+    this.crouchToggled = !this.crouchToggled;
   }
 
   public retryLoadCurrentRoom() {
@@ -905,6 +1100,11 @@ export class PrisonEngine {
   }
 
   public syncState(nextState: GameState) {
+    if (nextState.phase !== 'playing' || nextState.activeModal) {
+      this.keys.clear();
+      this.lookPointerId = null;
+      this.wantsZoomMouse = false;
+    }
     const prevPhase = this.currentState.phase;
     const roomChanged =
       this.pendingRoomId !== nextState.currentRoom &&
@@ -1212,7 +1412,8 @@ export class PrisonEngine {
     const h = Math.max(1, rect.height);
     const aspect = w / h;
     this.camera.aspect = aspect;
-    const baseFov = aspect < 0.85 ? 72 : 64;
+    const userFov = THREE.MathUtils.clamp(this.userSettings.fov || 64, 55, 85);
+    const baseFov = aspect < 0.85 ? Math.max(72, userFov) : userFov;
     if (this.inspectSnapshot) {
       this.inspectSnapshot.fov = baseFov;
     }
@@ -1227,6 +1428,8 @@ export class PrisonEngine {
   };
 
   private onKeyDown = (e: KeyboardEvent) => {
+    if (this.inputLocked || this.photoModeActive) return;
+    if (e.target instanceof Element && e.target.closest('input, textarea, select')) return;
     if (this.currentState.phase !== 'playing' || this.currentState.activeModal) return;
     if (this.inspectMode !== 'idle') return;
     const code = e.code;
@@ -1240,9 +1443,17 @@ export class PrisonEngine {
       code === 'ArrowLeft' ||
       code === 'ArrowRight' ||
       code === 'KeyQ' ||
-      code === 'KeyE'
+      code === 'KeyE' ||
+      code === 'ShiftLeft' ||
+      code === 'ShiftRight' ||
+      code === 'KeyZ' ||
+      code === 'ControlLeft' ||
+      code === 'ControlRight'
     ) {
       this.keys.add(code);
+    }
+    if (code === 'KeyC' && !e.repeat) {
+      this.crouchToggled = !this.crouchToggled;
     }
     if (code === 'KeyE' && !e.repeat) {
       this.interactCenterTarget();
@@ -1261,6 +1472,20 @@ export class PrisonEngine {
     this.virtualFwd = 0;
     this.virtualStrafe = 0;
     this.lookPointerId = null;
+    this.wantsZoomMouse = false;
+  };
+
+  private onContextMenu = (e: MouseEvent) => {
+    if (!this.inputLocked && this.currentState.phase === 'playing' && !this.currentState.activeModal) {
+      e.preventDefault();
+    }
+  };
+
+  private onWheel = (e: WheelEvent) => {
+    if (this.inspectMode === 'active') {
+      e.preventDefault();
+      this.adjustInspectZoom(e.deltaY > 0 ? 3.5 : -3.5);
+    }
   };
 
   private onPointerDown = (e: PointerEvent) => {
@@ -1269,6 +1494,10 @@ export class PrisonEngine {
       this.currentState.activeModal ||
       this.inspectMode !== 'idle'
     ) {
+      return;
+    }
+    if (e.pointerType === 'mouse' && e.button === 2) {
+      this.wantsZoomMouse = true;
       return;
     }
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -1340,6 +1569,10 @@ export class PrisonEngine {
   };
 
   private onPointerUp = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse' && e.button === 2) {
+      this.wantsZoomMouse = false;
+      return;
+    }
     if (this.lookPointerId === null || e.pointerId !== this.lookPointerId) return;
     this.lookPointerId = null;
     if (
@@ -1484,6 +1717,8 @@ export class PrisonEngine {
     window.addEventListener('pointercancel', this.onPointerCancel);
     dom.addEventListener('webglcontextlost', this.onContextLost);
     dom.addEventListener('webglcontextrestored', this.onContextRestored);
+    dom.addEventListener('contextmenu', this.onContextMenu);
+    dom.addEventListener('wheel', this.onWheel, { passive: false });
   }
 
   private unbindEvents() {
@@ -1498,6 +1733,8 @@ export class PrisonEngine {
     window.removeEventListener('pointercancel', this.onPointerCancel);
     dom.removeEventListener('webglcontextlost', this.onContextLost);
     dom.removeEventListener('webglcontextrestored', this.onContextRestored);
+    dom.removeEventListener('contextmenu', this.onContextMenu);
+    dom.removeEventListener('wheel', this.onWheel);
   }
 
   private updateSimulation(dt: number, inspectDt: number) {
@@ -1695,6 +1932,77 @@ export class PrisonEngine {
       moveStrafe += this.virtualStrafe;
     }
 
+    // v1.1.0 Crouch, Sprint, Stamina & Optical Focus Zoom step
+    const canAct =
+      this.currentState.phase === 'playing' &&
+      !this.currentState.activeModal &&
+      !this.currentState.isHidingInCloset;
+    const baseFov =
+      this.camera.aspect < 0.85
+        ? Math.max(72, THREE.MathUtils.clamp(this.userSettings.fov || 64, 55, 85))
+        : THREE.MathUtils.clamp(this.userSettings.fov || 64, 55, 85);
+    const wantsCrouch =
+      this.crouchToggled || this.keys.has('ControlLeft') || this.keys.has('ControlRight');
+    const wantsSprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const wantsZoom = this.keys.has('KeyZ') || this.wantsZoomMouse;
+    const isMovingInput = moveFwd !== 0 || moveStrafe !== 0;
+
+    this.posture = stepPlayerPosture(this.posture, {
+      dt,
+      wantsCrouch,
+      wantsSprint,
+      wantsZoom,
+      isMoving: isMovingInput,
+      canAct,
+      baseFov,
+      difficulty: this.userSettings.difficulty ?? 'standard',
+    });
+
+    const desiredFov =
+      this.photoModeActive && this.photoFovOverride !== null
+        ? this.photoFovOverride
+        : THREE.MathUtils.clamp(baseFov + this.posture.fovDelta, 32, 94);
+    if (Math.abs(this.camera.fov - desiredFov) > 0.04) {
+      this.camera.fov += (desiredFov - this.camera.fov) * (1 - Math.exp(-12 * dt));
+      this.camera.updateProjectionMatrix();
+    }
+
+    const postureKey = `${this.posture.crouching ? 1 : 0}|${this.posture.sprinting ? 1 : 0}|${this.posture.zooming ? 1 : 0}|${Math.round(this.posture.stamina * 20)}|${this.posture.exhausted ? 1 : 0}`;
+    if (postureKey !== this.lastReportedPostureKey) {
+      this.lastReportedPostureKey = postureKey;
+      this.callbacks.onPostureChange?.({
+        crouching: this.posture.crouching,
+        sprinting: this.posture.sprinting,
+        zooming: this.posture.zooming,
+        stamina: this.posture.stamina,
+        exhausted: this.posture.exhausted,
+      });
+    }
+
+    if (this.pulseState.active || this.pulseState.cooldownRemaining > 0 || this.pulseState.highlightRemaining > 0) {
+      this.pulseState = stepForensicPulse(
+        this.pulseState,
+        dt,
+        this.userSettings.difficulty ?? 'standard',
+      );
+      if (this.pulseState.active) {
+        this.pulseRingMesh.visible = true;
+        this.pulseRingMesh.scale.set(this.pulseState.radius, this.pulseState.radius, 1);
+        this.pulseRingMat.opacity = this.pulseState.opacity;
+      } else {
+        this.pulseRingMesh.visible = false;
+      }
+      const pulseKey = `${this.pulseState.active ? 1 : 0}|${Math.ceil(this.pulseState.cooldownRemaining * 2)}`;
+      if (pulseKey !== this.lastReportedPulseKey) {
+        this.lastReportedPulseKey = pulseKey;
+        this.callbacks.onPulseChange?.({
+          active: this.pulseState.active,
+          cooldownRemaining: this.pulseState.cooldownRemaining,
+          cooldownTotal: this.pulseState.cooldownTotal,
+        });
+      }
+    }
+
     if (moveFwd !== 0 || moveStrafe !== 0) {
       const len = Math.hypot(moveFwd, moveStrafe);
       if (len > 1) {
@@ -1705,8 +2013,9 @@ export class PrisonEngine {
       _forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
       _right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
 
-      const dx = (_forward.x * moveFwd + _right.x * moveStrafe) * WALK_SPEED * dt;
-      const dz = (_forward.z * moveFwd + _right.z * moveStrafe) * WALK_SPEED * dt;
+      const moveSpeed = WALK_SPEED * this.posture.speedMult;
+      const dx = (_forward.x * moveFwd + _right.x * moveStrafe) * moveSpeed * dt;
+      const dz = (_forward.z * moveFwd + _right.z * moveStrafe) * moveSpeed * dt;
 
       const resolved = resolveConnectedMovement(
         this.playerPos.x,
@@ -1896,7 +2205,7 @@ export class PrisonEngine {
       moveBlend: this.moveBlend,
       strafeBlend: this.strafeBlend,
       isHiding: this.currentState.isHidingInCloset,
-      reducedMotion: this.reducedMotion,
+      reducedMotion: this.reducedMotion || !this.userSettings.headBobEnabled,
     });
 
     if (this.currentState.isHidingInCloset) {
@@ -1907,7 +2216,7 @@ export class PrisonEngine {
       const swaySin = Math.sin(this.yaw);
       this.camera.position.set(
         this.playerPos.x + swayCos * camMotion.swayLateral,
-        EYE_HEIGHT + camMotion.bobY,
+        this.posture.eyeHeight + camMotion.bobY,
         this.playerPos.z - swaySin * camMotion.swayLateral,
       );
     }
@@ -1937,10 +2246,52 @@ export class PrisonEngine {
     this.flashlightPower = torch.nextPower;
     this.flashlightLagX = torch.nextLagX;
     this.flashlightLagY = torch.nextLagY;
-    this.flashlight.intensity = torch.intensity;
-    this.flashlightBounce.intensity = torch.bounceIntensity;
+    const beamPreset = FLASHLIGHT_BEAM_PRESETS[this.flashlightMode] ?? FLASHLIGHT_BEAM_PRESETS.warm;
+    this.flashlight.intensity = torch.intensity * beamPreset.intensityMult;
+    this.flashlightBounce.intensity = torch.bounceIntensity * beamPreset.intensityMult;
+    // v1.3.0: Modulate 365nm UV-reactive forensic wall ciphers smoothly
+    const uvActive = this.flashlightMode === 'uv' && this.flashlightPower > 0.15;
+    if (this.activeRoom?.group) {
+      const pulse = 0.88 + 0.12 * Math.sin(this.totalElapsed * 3.2);
+      this.activeRoom.group.traverse((obj) => {
+        if (obj.userData?.uvReactive && obj instanceof THREE.Mesh) {
+          const mat = obj.material as THREE.MeshBasicMaterial;
+          const baseOp = typeof obj.userData.uvBaseOpacity === 'number' ? obj.userData.uvBaseOpacity : 0.025;
+          const activeOp = typeof obj.userData.uvActiveOpacity === 'number' ? obj.userData.uvActiveOpacity : 0.92;
+          const targetOp = uvActive ? activeOp * pulse : baseOp;
+          mat.opacity += (targetOp - mat.opacity) * Math.min(1, dt * 8);
+        }
+      });
+    }
+    this.fpsAccumTime += dt;
+    this.fpsAccumFrames += 1;
+    if (this.fpsAccumTime >= 0.45) {
+      this.smoothedFps = Math.min(144, Math.max(1, this.fpsAccumFrames / this.fpsAccumTime));
+      this.fpsAccumTime = 0;
+      this.fpsAccumFrames = 0;
+    }
     this.flashlight.position.set(torch.originX, torch.originY, torch.originZ);
     this.flashlightTarget.position.set(torch.targetX, torch.targetY, torch.targetZ);
+
+    const hasTorch = this.currentState.inventory.includes('flashlight');
+    const showViewmodel = hasTorch && !this.photoModeActive && !this.currentState.isHidingInCloset && this.inspectMode === 'idle';
+    this.flashlightViewmodel.root.visible = showViewmodel;
+    if (showViewmodel) {
+      const bobOffset = Math.sin(this.walkDistance * 2.9) * 0.008 * this.moveBlend;
+      const crouchDip = this.posture.crouchBlend * 0.024;
+      this.flashlightViewmodel.root.position.set(
+        0.23 + this.flashlightLagX * 0.32,
+        -0.215 - crouchDip + bobOffset + this.flashlightLagY * 0.28,
+        -0.33,
+      );
+      this.flashlightViewmodel.root.rotation.set(
+        0.05 + this.flashlightLagY * 0.65,
+        -0.09 + this.flashlightLagX * 0.65,
+        0.04,
+      );
+      this.flashlightViewmodel.lensMat.emissiveIntensity = this.flashlightPower * 2.2;
+      this.flashlightViewmodel.haloMat.opacity = this.flashlightPower * 0.24;
+    }
 
     // Throttled compass heading callback (fires only when bearing shifts >= 2 deg)
     const bearingDeg = yawToBearingDeg(this.yaw);
@@ -1957,8 +2308,9 @@ export class PrisonEngine {
     for (const mounted of this.neighborRooms.values()) {
       mounted.room.update(dt, this.totalElapsed, this.currentState, _farPlayerPos);
     }
-    if (hazard.inDanger) {
-      this.exposureTime += dt;
+    if (hazard.inDanger && !this.photoModeActive) {
+      const diffMult = DIFFICULTY_TUNING[this.userSettings.difficulty ?? 'standard'].exposureRateMult;
+      this.exposureTime += dt * diffMult;
       const ratio = Math.min(1, this.exposureTime / 1.8);
       if (Math.abs(ratio - this.lastReportedRatio) > 0.06 || !this.lastReportedDanger) {
         this.lastReportedDanger = true;
@@ -2032,7 +2384,7 @@ export class PrisonEngine {
           _hoverBox.getCenter(_hoverCenter);
           _hoverBox.getSize(_hoverSize);
           const maxDim = Math.max(_hoverSize.x, _hoverSize.y, _hoverSize.z);
-          if (maxDim > 0.03 && maxDim < 4.4) {
+          if (Number.isFinite(maxDim) && maxDim > 0.03 && maxDim < 4.4) {
             const pulse = computeHoverReticlePulse(this.totalElapsed, this.reducedMotion);
             const pad = 0.04;
             this.hoverReticle.position.copy(_hoverCenter);
@@ -2146,6 +2498,9 @@ export class PrisonEngine {
     (this.rainLines.material as THREE.Material).dispose();
     this.hoverReticle.geometry.dispose();
     (this.hoverReticle.material as THREE.Material).dispose();
+    this.flashlightViewmodel.dispose();
+    this.pulseRingMesh.geometry.dispose();
+    this.pulseRingMat.dispose();
     this.mats.dispose();
     if (this.scene.environment) {
       this.scene.environment.dispose();

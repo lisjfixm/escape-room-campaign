@@ -1,0 +1,144 @@
+================================================================================
+ESCAPE ROOM CAMPAIGN — v1.3.0 DIRECTOR'S CUT SUPER AUTONOMOUS UPGRADE ROADMAP
+10 MAJOR TASKS × 12 SUBTASKS = 120 CONCRETE ENGINEERING SUBTASKS
+================================================================================
+
+[MAJOR TASK 01] Deep Codebase Audit & Subtle Bug Elimination
+  01.01 Audit TitleOverlay & i18n controlsHint across all 4 locales (fix stale "P 鍵暫停" -> "Esc 暫停 · P 拍照 · Tab 指令")
+  01.02 Audit PhotoModeOverlay PNG capture to bake active CSS film color filter (noir/phosphor/sepia) into exported PNG via offscreen 2D canvas
+  01.03 Audit PhotoModeOverlay vignette toggle to optionally composite dark archival vignette onto exported PNG
+  01.04 Audit ModelGalleryModal WebGL resource disposal on model switch & modal unmount (prevent geometry/material leak)
+  01.05 Audit ModelGalleryModal keyboard navigation (ArrowUp/ArrowDown/ArrowLeft/ArrowRight) with scrollIntoView
+  01.06 Audit InspectModal room jump & bookmark jump to clear stale 3D hover target cleanly
+  01.07 Audit CommandPalette search matching for v1.3.0 commands (Deduction Board, Split Timer, UV Ciphers, Radio)
+  01.08 Audit StatusModal save export filename & JSON schema compatibility for v1.3.0
+  01.09 Audit PrisonEngine UV mode state sync when transitioning between rooms or chapters
+  01.10 Audit GameHud mobile & desktop responsive layout ensuring >90% clear central 3D viewport
+  01.11 Audit zero-emoji compliance across all src/ files (pure inline vector SVG icons only)
+  01.12 Audit version metadata across package.json, index.html, README.md, TitleOverlay.tsx, StatusModal.tsx
+
+[MAJOR TASK 02] Procedural PBR Material Library Expansion (v1.3.0)
+  02.01 Design procedural brushedNickel canvas texture (fine directional machining streaks + specular roughness)
+  02.02 Design procedural cobaltEnamel canvas texture (deep industrial enamel glaze with chipped edge wear)
+  02.03 Design procedural weatheredTeak canvas texture (warm dark hardwood planks with grain normal/roughness)
+  02.04 Design procedural frostedQuartz transparent physical/standard material (translucent optical glass/dome)
+  02.05 Integrate all 4 new PBR materials into MaterialLibrary interface & createMaterialLibrary()
+  02.06 Register all new textures and materials in library disposal tracker for clean WebGL teardown
+  02.07 Export typed material keys for reuse across v10ModelCraft and ModelGalleryModal
+  02.08 Verify deterministic procedural texture generation under Node headless test mocks
+  02.09 Balance roughness/metalness values for Three.js ACESFilmic tone mapping under warm & UV lighting
+  02.10 Verify zero NaN normals or missing UV coordinates on generated materials
+  02.11 Verify consistent texel density across small forensic props and medium architectural setpieces
+  02.12 Document new PBR material recipes in v10ModelCraft header comments
+
+[MAJOR TASK 03] Six New Articulated & Real-Time Animated 3D Hero Models (v10ModelCraft.ts)
+  03.01 Implement UV2 auto-assignment & geometry validation helper for v10ModelCraft
+  03.02 Build L1 Brass Aneroid Barometer (beveled brass bezel, frostedQuartz dome, dial canvas, trembling pressure needle)
+  03.03 Build L2 Sluice Gearbox (cast-iron housing, dual counter-rotating meshed brass spur gears, handwheel, sight glass)
+  03.04 Build L3 Vintage Cast-Iron Postbox (cobaltEnamel fluted pillar, domed rain cap, creaking mail flap, brass plaque)
+  03.05 Build L4 Forensic Microscope (brushedNickel curved arm, dual focus knobs, 3-lens turret, illuminated specimen stage, mirror)
+  03.06 Build L5 Railway Telegraph Sounder (weatheredTeak base, twin copper coils, brass bell dome, Morse-tapping armature)
+  03.07 Build L6/Archive 1984 Cipher Rotor Machine (4 stepped indexing brass rotors, glowing amber vacuum tubes, toggle switches)
+  03.08 Implement per-frame animation tick updateV10AnimatedProps(animators, elapsedSec, reducedMotion)
+  03.09 Implement safe non-blocking room wall/corner mounting via applyV10ModelCraftToRoom() across all 7 chapter themes
+  03.10 Hook applyV10ModelCraftToRoom() into v7RoomEnricher.ts so every chapter room gains signature mechanical craft
+  03.11 Ensure all 6 models expose clean exploded-view child groups for ModelGalleryModal inspection
+  03.12 Write unit test suite src/game/v10ModelCraft.test.ts verifying 100% UV2, finite geometry, and live animation ticks
+
+[MAJOR TASK 04] 365nm UV Fluorescent Forensic Wall Ciphers (Interactive 3D Gameplay)
+  04.01 Design procedural UV-reactive forensic cipher canvas generator (chapter serial codes, compass arrows, 1984 case notes)
+  04.02 Build createUvForensicMarking() 3D decal plane with additive cyan-violet phosphor glow material
+  04.03 Place UV forensic markings safely on clear interior walls across all 7 chapter themes via v7RoomEnricher
+  04.04 Tag UV marking meshes with userData.uvReactive = true for dynamic engine intensity modulation
+  04.05 Update PrisonEngine animation loop to smoothly fade UV markings from 0.02 opacity (warm) to 0.92 glow (365nm UV)
+  04.06 Add proximity boost so shining the 365nm UV beam near markings intensifies phosphor luminance
+  04.07 Track UV cipher observations in campaign state / achievements telemetry
+  04.08 Add subtle ambient UV hum/sparkle feedback when switching to 365nm mode
+  04.09 Ensure UV markings render cleanly without z-fighting (polygonOffset + 1.5cm wall standoff)
+  04.10 Localize UV cipher discovery toast notifications across all 4 languages
+  04.11 Verify UV markings work cleanly under reduced-motion and software WebGL fallback
+  04.12 Add unit tests verifying UV cipher registry covers all 7 chapters cleanly
+
+[MAJOR TASK 05] Interactive Archival Deduction Board (InspectModal Tab)
+  05.01 Design Deduction Board data model linking all 7 chapters, 6 hidden relics, and discovered clue counts
+  05.02 Create src/components/DeductionBoardView.tsx using pure inline vector SVG (zero emojis)
+  05.03 Render 7 chapter case cards arranged in an archival corkboard graph with brass pins & status seals
+  05.04 Render golden-brass curved SVG evidence threads connecting unlocked chapters and collected relics
+  05.05 Display live clue-discovery progress rings and relic lock/unlock states on each node
+  05.06 Support clicking any chapter node to inspect its key leads and one-click jump to its entry room
+  05.07 Add central "1984 封鎖真相 (1984 Sealed Truth)" dossier hub dynamically updating with relic count (0/6 → 6/6)
+  05.08 Integrate Deduction Board as a dedicated tab inside InspectModal ("推演板 / Deduction")
+  05.09 Add Command Palette shortcut to open Deduction Board directly
+  05.10 Add full 4-language localization (zh-Hant, zh-Hans, en, ja) for Deduction Board UI
+  05.11 Ensure Deduction Board scrolls and scales cleanly on both desktop and mobile viewports
+  05.12 Track Deduction Board inspections for v1.3.0 achievement unlocks
+
+[MAJOR TASK 06] 3D Model Craft Gallery v1.3.0 (20 Models, Categories, X-Ray & Snapshot)
+  06.01 Expand ModelGalleryModal catalog from 14 → 20 interactive 3D models (adding all 6 v1.3.0 animated models)
+  06.02 Add category filter pills (All / v1.3 Mechanical / v1.2 Animated / v1.1 Architectural) to sidebar
+  06.03 Add X-Ray / Ghost Translucent inspection mode toggle alongside Exploded View & Wireframe
+  06.04 Add 1-click PNG Snapshot export button inside the 3D Gallery viewport (with clean filename)
+  06.05 Display live model metadata badge (version tag, triangle count, sub-mesh count, animation status)
+  06.06 Ensure Exploded View smoothly interpolates sub-mesh radial offsets on all 20 models
+  06.07 Fix keyboard navigation (ArrowUp/ArrowDown/ArrowLeft/ArrowRight) with automatic sidebar scrollIntoView
+  06.08 Ensure Reset View restores default orbit angle, zoom distance, Exploded=off, X-Ray=off
+  06.09 Preserve zero-emoji vector SVG icons on all gallery controls
+  06.10 Localize all 6 new model names, descriptions, and gallery controls across 4 languages
+  06.11 Verify zero WebGL memory leaks when rapidly switching across all 20 models
+  06.12 Trigger v1.3.0 gallery achievements on X-Ray inspection and snapshot capture
+
+[MAJOR TASK 07] Speedrun Split Timer & Campaign Mastery Rank System (speedrunTracker.ts)
+  07.01 Create src/game/speedrunTracker.ts with chapter split recording & localStorage persistence
+  07.02 Define Campaign Rank calculation (S / A / B / C) factoring completion time, relics, mastery %, and hint usage
+  07.03 Automatically record chapter arrival splits as player progresses L1 → L2 → L3 → L4 → L5 → L6 → HIDDEN
+  07.04 Store personal-best split times per chapter with delta comparison (+/- seconds)
+  07.05 Add optional compact Speedrun Split HUD pill toggled via F4 (off by default to keep main HUD uncluttered)
+  07.06 Display chapter split table & projected Campaign Rank inside Notebook Audit tab
+  07.07 Add Command Palette action to toggle Speedrun Split Timer (F4)
+  07.08 Add pure SVG StopwatchIcon & XRayIcon & DeductionIcon & RadioIcon to Icons.tsx
+  07.09 Sanitize corrupted localStorage payloads gracefully in speedrunTracker.ts
+  07.10 Localize split timer labels and rank descriptions across all 4 languages
+  07.11 Reset active run splits cleanly on New Game while preserving Personal Best records
+  07.12 Write unit test suite src/game/speedrunTracker.test.ts
+
+[MAJOR TASK 08] Field Radio / Archival BGM Jukebox & Photo Mode v1.3.0
+  08.01 Add Field Radio (Archival BGM Audition Jukebox) section inside StatusModal (Pause/Settings)
+  08.02 List all 10 campaign BGM tracks with localized titles, chapter tags, and active playback indicator
+  08.03 Allow one-click audition of any BGM track via AudioEngine and one-click "Return to Auto Chapter BGM"
+  08.04 Render pure SVG animated acoustic waveform bars for the currently playing track
+  08.05 Upgrade PhotoModeOverlay PNG capture to composite active film color filter (noir/phosphor/sepia) onto exported PNG
+  08.06 Add optional archival timestamp & room watermark toggle inside PhotoModeOverlay
+  08.07 Ensure exiting PhotoMode restores user FOV and keeps visual filter preference intact
+  08.08 Add 4-language localization for Field Radio and Photo Mode watermark controls
+  08.09 Wire Field Radio audition counter into achievement telemetry
+  08.10 Ensure StatusModal remains compact, scrollable, and zero-emoji
+  08.11 Verify BGM audition respects global BGM mute/volume sliders cleanly
+  08.12 Verify PhotoMode PNG export produces valid image data URL in headless Chromium
+
+[MAJOR TASK 09] 60-Medal Achievements Expansion, i18n Integrity & Test Suite
+  09.01 Expand src/game/achievements.ts from 48 → 60 unique medals with complete 4-language copy
+  09.02 Add 12 v1.3.0 medals (Deduction Board, UV Cipher, X-Ray Inspector, Gallery Photographer, Field Radio, Speedrun Splits, Mastery)
+  09.03 Update AchievementEvaluationInput with deductionVisits, xrayUses, gallerySnapshots, radioAuditions, splitTimerUses
+  09.04 Update TitleOverlay.tsx default totalAchievements to 60 and badge to v1.3.0 · DIRECTOR'S CUT
+  09.05 Update CommandPalette.tsx & InspectModal.tsx to reflect 60 medals and 20 3D models
+  09.06 Fix title.controlsHint across zh-Hant, zh-Hans, en, ja in src/game/i18n.ts
+  09.07 Update package.json, index.html, README.md to version 1.3.0
+  09.08 Update src/game/achievements.test.ts to assert 60 unique 4-language medals & v1.3.0 unlock paths
+  09.09 Add src/game/v10ModelCraft.test.ts and src/game/speedrunTracker.test.ts
+  09.10 Run npm run lint (tsc --noEmit) and resolve any type issues to 0 errors
+  09.11 Run full npm run test suite and confirm 100% pass rate
+  09.12 Run strict zero-emoji regex audit across entire src/ tree (0 hits required)
+
+[MAJOR TASK 10] Production Build, Single-File HTML, Headless Chromium E2E & Delivery
+  10.01 Run production npm run build (dist/) with clean chunking
+  10.02 Build standalone self-contained single-file HTML (escape-room-campaign-v1.3.0.html) with Tailwind plugin
+  10.03 Verify zero external ./assets/ references remain in single-file HTML
+  10.04 Run check_web_app.py static verification on escape-room-campaign-v1.3.0.html (OK: no issues found)
+  10.05 Run Headless Chromium E2E test covering Title screen (v1.3.0, 60 medals)
+  10.06 Verify 3D Model Gallery (20 models, v1.3 category filter, Cipher Rotor Machine, Exploded + X-Ray mode)
+  10.07 Verify Gameplay HUD cleanliness, UV 365nm (U), Bookmark (B), Split Timer (F4), Telemetry (F3)
+  10.08 Verify Notebook Deduction Board tab, 47-Room Audit splits & bookmarks, and 60-medal Achievements tab
+  10.09 Verify Pause/Settings Field Radio Jukebox & Photo Mode (3x3 grid + filter + watermark)
+  10.10 Visually inspect desktop & mobile (390x844) screenshots via view_file for zero overlaps and crisp polish
+  10.11 Package complete upgraded repository + dist/ + ROADMAP_v1.3.0.txt into escape-room-campaign-v1.3.0-src.zip
+  10.12 Update task.md & memory, present both Canvas HTML and source ZIP via google:show_file

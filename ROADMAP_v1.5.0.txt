@@ -1,0 +1,145 @@
+================================================================================
+ESCAPE ROOM CAMPAIGN — v1.5.0 DIRECTOR'S CUT AUTONOMOUS UPGRADE ROADMAP
+10 Major Tasks × 12 Subtasks = 120 Subtasks
+================================================================================
+
+[MAJOR TASK 01] Deep Codebase Audit & Subtle Bug Hardening (12 Subtasks)
+  01.01 Audit v11ModelCraft.ts for undefined material map params or NaN transforms
+  01.02 Audit materials.ts disposal tracking for all v1.4 and v1.5 procedural textures
+  01.03 Verify CaseTimelineView & Field Scratchpad keyboard isolation across modals
+  01.04 Audit ModelGalleryModal WebGL cleanup on rapid model switching
+  01.05 Audit settings.ts sanitization bounds for all legacy & new v1.5 fields
+  01.06 Verify zero-emoji compliance across all src/ TypeScript, TSX, and CSS files
+  01.07 Audit CommandPalette action registry & shortcut collisions
+  01.08 Verify InspectModal roving tab-index across expanded notebook tabs
+  01.09 Check single-file Vite 8 Tailwind v4 CSS bundling integrity
+  01.10 Audit localStorage quota & malformed JSON fallback paths
+  01.11 Verify 4-language (zh-Hant, zh-Hans, en, ja) fallback parity
+  01.12 Validate zero console SEVERE errors under headless Chromium WebGL
+
+[MAJOR TASK 02] Procedural PBR Material Library Expansion (+4 Materials) (12 Subtasks)
+  02.01 Extend MaterialLibrary interface with weatheredBrass, enamelIvory, gunmetalSteel, agedCanvas
+  02.02 Implement procedural etched weatheredBrass 256x256 canvas map + metallic sheen
+  02.03 Implement procedural cracked enamelIvory 256x256 ceramic texture map
+  02.04 Implement procedural brushed gunmetalSteel 256x256 blued-steel texture map
+  02.05 Implement procedural woven agedCanvas 256x256 archival fabric texture map
+  02.06 Configure roughness/metalness physical ranges for all 4 new materials
+  02.07 Apply anisotropy filtering from renderer capabilities safely
+  02.08 Register all 4 new textures & materials in MaterialLibrary.dispose()
+  02.09 Verify Node.js mock MaterialLibrary compatibility for unit tests
+  02.10 Test material contrast under Warm, Moon, Interrogation & Blueprint lights
+  02.11 Verify zero THREE.Material undefined parameter warnings
+  02.12 Integrate new materials across all 6 v12ModelCraft hero models
+
+[MAJOR TASK 03] Six New Articulated & Real-Time Animated 3D Hero Models (v12ModelCraft.ts) (12 Subtasks)
+  03.01 Architect v12ModelCraft.ts with shared V12AnimatedRig interface & UV2 enforcement
+  03.02 Build createPrisonSearchlightTurret (L1 — sweeping yoke + fresnel lens glow)
+  03.03 Build createSewerTurbineGenerator (L2 — spinning twin impellers + dynamo lamp)
+  03.04 Build createTownClockworkWeathervane (L3 — wind-vane + spinning anemometer cups)
+  03.05 Build createPrecinctPolygraphMachine (L4 — scrolling chart drum + 3 ink styluses)
+  03.06 Build createTrainSignalSemaphore (L5 — counterweighted enamel blade + crank linkage)
+  03.07 Build createHarborRadarConsole (L6/Archive — CRT radar sweep beam + azimuth dial)
+  03.08 Guarantee 100% UV2 coverage via ensureLightmapUV2 on every sub-mesh
+  03.09 Implement applyV12ModelCraftToRoom across all 7 chapter themes
+  03.10 Implement updateV12AnimatedProps with reducedMotion damping support
+  03.11 Hook applyV12ModelCraftToRoom & updateV12AnimatedProps into v7RoomEnricher.ts
+  03.12 Write unit tests in src/game/v12ModelCraft.test.ts verifying geometry, UV2 & motion
+
+[MAJOR TASK 04] 32-Model 3D Craft Gallery + Cinema Orbit Camera (12 Subtasks)
+  04.01 Import all 6 v12ModelCraft builders into ModelGalleryModal.tsx
+  04.02 Expand GalleryModelId union from 26 to 32 models (default: radar_console)
+  04.03 Add 6 category filter pills (All / v1.5 / v1.4 / v1.3 / v1.2 / v1.1)
+  04.04 Add 4-language localized catalog titles & chapter badges for all 6 new models
+  04.05 Update 4-language gallery header titles to v1.5.0 (32 Models)
+  04.06 Implement Cinema Orbit elevation-sweep camera mode toggle (cinemaOrbit)
+  04.07 Wire onToggleCinemaOrbit callback to track achievement stats
+  04.08 Add pure SVG CinemaOrbitIcon to Icons.tsx
+  04.09 Reset cinemaOrbit cleanly on Reset View action
+  04.10 Update PNG snapshot download filename to escape-room-v1.5.0-model-<id>.png
+  04.11 Verify keyboard ArrowLeft/ArrowRight stepping across all 32 models
+  04.12 Verify live WebGL rendering & Blueprint/X-Ray interoperability on v1.5 models
+
+[MAJOR TASK 05] Interactive 1984 Suspect & Evidence Matrix (EvidenceMatrixView.tsx) (12 Subtasks)
+  05.01 Design 5 key 1984 Blackout figures (Warden Vance, Clerk Lin, Master Sato, Tech Cho, Inspector Hale)
+  05.02 Create src/components/EvidenceMatrixView.tsx with pure vector SVG icons
+  05.03 Bind each suspect profile dynamically to GameState visited rooms, clues & relics
+  05.04 Display live dossier verification %, clearance badge & redacted intel when locked
+  05.05 Add interactive filter pills (All / Verified / Classified)
+  05.06 Add clickable chapter jump button for unlocked linked chapters
+  05.07 Provide complete 4-language copy (zh-Hant, zh-Hans, en, ja)
+  05.08 Add pure SVG SuspectMatrixIcon to Icons.tsx
+  05.09 Add 'matrix' tab to ActiveModal in types.ts & InspectModal.tsx
+  05.10 Wire onVisitMatrix stat tracking in App.tsx
+  05.11 Add Evidence Matrix command to CommandPalette.tsx
+  05.12 Verify visual layout & zero overflow on desktop and mobile viewports
+
+[MAJOR TASK 06] Acoustic Profile & Audio/Settings Polish (12 Subtasks)
+  06.01 Add AcousticProfile ('balanced' | 'night' | 'forensic') type to settings.ts
+  06.02 Add acousticProfile default ('balanced') & strict sanitization in sanitizeUserSettings
+  06.03 Add Acoustic Profile selector control in StatusModal.tsx (4-language)
+  06.04 Wire onChangeAcousticProfile stat bump in App.tsx
+  06.05 Update StatusModal save export filename to escape-room-campaign-v1.5.0-save.json
+  06.06 Update i18n.test.ts expected settings schema for acousticProfile
+  06.07 Add pure SVG AcousticWaveIcon to Icons.tsx
+  06.08 Verify high-contrast reticle + acoustic profile persistence in localStorage
+  06.09 Ensure Pause modal remains cleanly scrollable on small screens
+  06.10 Verify ARIA pressed states and keyboard accessibility on all new controls
+  06.11 Ensure zero HUD clutter on central 3D playfield (>90% clear)
+  06.12 Update App.tsx photo watermark & filename to v1.5.0
+
+[MAJOR TASK 07] Achievements Expansion: 72 -> 84 Unique 4-Language Medals (12 Subtasks)
+  07.01 Add matrixVisits, cinemaOrbitUses, acousticChanges to CampaignRuntimeStats
+  07.02 Initialize defaults in DEFAULT_RUNTIME_STATS & sanitize in loadRuntimeStats()
+  07.03 Design 12 new distinct v1.5.0 medals across Exploration, Investigation, Stealth, Mastery & Endings
+  07.04 Provide full zh-Hant, zh-Hans, en, ja titles & descriptions for all 12 new medals
+  07.05 Verify all 84 medal IDs are strictly unique with zero collisions
+  07.06 Update TitleOverlay.tsx default totalAchievementsCount to 84
+  07.07 Update achievements.test.ts to assert 84 medals & test v1.5.0 unlocks
+  07.08 Verify AchievementToast pops cleanly when triggering v1.5.0 milestones
+  07.09 Verify InspectModal achievements tab displays X/84 progress accurately
+  07.10 Verify CommandPalette header shows X/84 Medals counter
+  07.11 Confirm zero emojis in any achievement title or description
+  07.12 Run full achievement evaluation test suite
+
+[MAJOR TASK 08] Command Palette, Title Overlay, Notebook & App Integration (12 Subtasks)
+  08.01 Update TitleOverlay.tsx version badge to v1.5.0 · DIRECTOR'S CUT
+  08.02 Update CommandPalette.tsx to reference 32 Models & v1.5.0
+  08.03 Add 1984 Suspect & Evidence Matrix command to CommandPalette.tsx
+  08.04 Wire onOpenMatrix, onVisitMatrix, onToggleCinemaOrbit in App.tsx
+  08.05 Update handleOpenNotebook tab union in App.tsx to include 'matrix'
+  08.06 Update package.json version to 1.5.0
+  08.07 Update index.html title & metadata to v1.5.0
+  08.08 Update README.md release notes to v1.5.0
+  08.09 Verify zero broken TypeScript references via npm run lint
+  08.10 Verify lazy-loaded chunk splitting remains clean in Vite build
+  08.11 Confirm Escape & Tab keyboard handling across all modals
+  08.12 Verify mobile touch controls & responsive header alignment
+
+[MAJOR TASK 09] Automated Testing, Static Audit & Single-File Production Build (12 Subtasks)
+  09.01 Run tsc --noEmit (0 errors)
+  09.02 Run full tsx --test suite (target >= 138/138 passing)
+  09.03 Run strict regex zero-emoji audit across entire src/ directory
+  09.04 Run production Vite 8 multi-chunk build (npm run build)
+  09.05 Build self-contained single-file HTML with react() + tailwindcss() plugins
+  09.06 Verify full Tailwind CSS (~92KB+) & JS cleanly inlined in escape-room-campaign-v1.5.0.html
+  09.07 Clean up temporary vite.singlefile.config.mjs & dist-singlefile
+  09.08 Run check_web_app.py static validator (0 issues)
+  09.09 Verify HTML file size & zero external broken script/css tags
+  09.10 Package complete upgraded repo + dist/ + ROADMAP_v1.5.0.txt into v1.5.0-src.zip
+  09.11 Verify ZIP archive integrity & exclusion of node_modules/.git
+  09.12 Update task.md progress checklist
+
+[MAJOR TASK 10] Selenium Headless Chromium E2E, Visual QA & Final Delivery (12 Subtasks)
+  10.01 Launch Chromium WebGL headless against standalone escape-room-campaign-v1.5.0.html
+  10.02 Verify Title Screen badge (v1.5.0 · DIRECTOR'S CUT) and /84 medals count
+  10.03 Open 32-Model Gallery, verify 32 count, activate Cinema Orbit + Blueprint Grid
+  10.04 Start 3D gameplay and verify uncluttered central viewport
+  10.05 Open Notebook -> 1984 Evidence Matrix tab & verify suspect dossiers render cleanly
+  10.06 Verify Achievements tab shows / 84 total medals
+  10.07 Open Pause modal -> switch Acoustic Profile to Forensic & verify aria-pressed
+  10.08 Resize to Mobile 390x844 and verify clean responsive layout
+  10.09 Assert zero SEVERE JS/runtime console errors
+  10.10 Visually inspect E2E screenshots via view_file for layout & contrast quality
+  10.11 Save v1.5.0 milestone to persistent memory (topics/escape_room_campaign)
+  10.12 Deliver standalone HTML in Canvas & source ZIP via google:show_file
+================================================================================

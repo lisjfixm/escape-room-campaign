@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { GameState, ItemId, LevelId, RoomId } from '../game/types';
 import { ITEM_META } from '../game/catalog';
 import {
@@ -16,7 +16,9 @@ import {
   AutoPlayIcon,
   CampaignItemIconSvg,
   ChaptersIcon,
+  CheckSealIcon,
   ChevronIcon,
+  CommandIcon,
   CompassNeedleIcon,
   EscapementIcon,
   FlashlightIcon,
@@ -26,6 +28,7 @@ import {
   MapIcon,
   MusicIcon,
   PauseIcon,
+  PulseIcon,
   SoundIcon,
 } from './Icons';
 import { CornerBrackets, RelicSocketStrip } from './UiOrnament';
@@ -47,7 +50,25 @@ interface GameHudProps {
   onDismissHint: () => void;
   onToggleFlashlight: () => void;
   onOpenChapterSelect: (initialLevel?: LevelId) => void;
-  onOpenNotebook: (tab?: 'map' | 'clues' | 'collectibles') => void;
+  onOpenNotebook: (tab?: 'map' | 'clues' | 'collectibles' | 'audit' | 'achievements') => void;
+  posture?: {
+    crouching: boolean;
+    sprinting: boolean;
+    zooming: boolean;
+    stamina: number;
+    exhausted: boolean;
+  };
+  pulseStatus?: {
+    active: boolean;
+    cooldownRemaining: number;
+    cooldownTotal: number;
+  };
+  roomRemainingSecrets?: number;
+  onTriggerPulse?: () => void;
+  onOpenCommandPalette?: () => void;
+  uvModeActive?: boolean;
+  telemetry?: { fps: number; drawCalls: number; triangles: number } | null;
+  splitBadge?: { levelId: string; elapsedLabel: string; rank: string } | null;
   onPause: () => void;
   onSelectItem: (itemId: ItemId | null) => void;
   onSelectCampaignItem: (itemId: string | null) => void;
@@ -100,10 +121,23 @@ export const GameHud: React.FC<GameHudProps> = ({
   onToggleAutoPlay,
   onChangeAutoPlaySpeed,
   onToggleAutoPlayRelics,
+  posture,
+  pulseStatus,
+  roomRemainingSecrets,
+  onTriggerPulse,
+  onOpenCommandPalette,
+  uvModeActive = false,
+  telemetry = null,
+  splitBadge = null,
 }) => {
-  const { t, levelText, roomText, itemText, campaignItemText, objectiveText, localizeText } =
+  const { t, lang: language, levelText, roomText, itemText, campaignItemText, objectiveText, localizeText } =
     useI18n();
   const [combineMode, setCombineMode] = useState(false);
+
+  // Subtle bug fix: clear combineMode whenever room or selected item changes
+  useEffect(() => {
+    setCombineMode(false);
+  }, [state.currentRoom, state.selectedItem]);
   const [objectiveCollapsedMobile, setObjectiveCollapsedMobile] = useState(false);
   const isMobileMode = useIsMobileControlMode();
   const roomSpec = CAMPAIGN_ROOMS[state.currentRoom];
@@ -177,6 +211,32 @@ export const GameHud: React.FC<GameHudProps> = ({
 
       {/* TOP-CENTER ENGRAVED BRASS COMPASS BEARING STRIP (desktop clear slot) */}
       <CompassTape bearingDeg={headingDeg} />
+      {telemetry && (
+        <div
+          data-testid="hud-telemetry-strip"
+          className="fixed top-14 left-1/2 -translate-x-1/2 px-2.5 py-0.5 bg-[#0e1210]/85 border border-[#3a423d] font-mono-tabular text-[10px] text-[#9ec9ab] tracking-wide pointer-events-none hidden sm:flex items-center gap-2"
+        >
+          <span>{telemetry.fps} FPS</span>
+          <span aria-hidden="true" className="text-[#4a544e]">·</span>
+          <span>DC {telemetry.drawCalls}</span>
+          <span aria-hidden="true" className="text-[#4a544e]">·</span>
+          <span>{telemetry.triangles.toLocaleString()} tris</span>
+        </div>
+      )}
+
+      {/* v1.3.0 Optional Compact Speedrun Split Pill (F4, off by default) */}
+      {splitBadge && (
+        <div
+          data-testid="hud-split-timer"
+          className="fixed bottom-16 right-3 z-20 pointer-events-none px-2.5 py-1 bg-[#0e1310]/85 border border-[#4a4232] font-mono-tabular text-[10px] text-[#e8d9b5] flex items-center gap-2"
+        >
+          <span className="text-[#e5be70] font-semibold">{splitBadge.levelId}</span>
+          <span>{splitBadge.elapsedLabel}</span>
+          <span className="px-1 bg-[#2a2216] border border-[#cfa358]/60 text-[#f3cf82] font-bold">
+            {splitBadge.rank}
+          </span>
+        </div>
+      )}
 
       {/* TOP-LEFT COMPACT ARCHIVAL FIELD DOSSIER PLATE */}
       <div className="fixed top-3 left-3 sm:top-4 sm:left-5 flex flex-col items-start gap-2 pointer-events-none">
@@ -205,6 +265,31 @@ export const GameHud: React.FC<GameHudProps> = ({
               <span className="font-display-serif text-[13px] sm:text-[15px] font-semibold text-[#f4eee0] whitespace-nowrap truncate">
                 {locRoom.name}
               </span>
+              {roomRemainingSecrets !== undefined && (
+                <span
+                  data-testid="hud-room-clear-pip"
+                  title={
+                    roomRemainingSecrets === 0
+                      ? language === 'en'
+                        ? 'Room 100% Cleared'
+                        : '本房線索與暗格已全數探索'
+                      : language === 'en'
+                        ? `${roomRemainingSecrets} secrets remaining in this room`
+                        : `本房尚有 ${roomRemainingSecrets} 處未探索線索或暗格`
+                  }
+                  className={`hidden sm:inline-flex items-center gap-1 font-mono-tabular text-[10px] px-1.5 py-0.5 border shrink-0 ${
+                    roomRemainingSecrets === 0
+                      ? 'bg-[#1d3126] border-[#619978] text-[#9de0b5]'
+                      : 'bg-[#1b1f1d] border-[#4b4434] text-[#d4b87e]'
+                  }`}
+                >
+                  {roomRemainingSecrets === 0 ? (
+                    <CheckSealIcon className="w-3 h-3" />
+                  ) : (
+                    <span>{roomRemainingSecrets}</span>
+                  )}
+                </span>
+              )}
               {roomSpec.isBranch && (
                 <>
                   <span aria-hidden="true" className="hidden sm:inline text-[#6e644f]">·</span>
@@ -388,7 +473,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               e.currentTarget.blur();
               onToggleAutoPlay();
             }}
-            className={`relative min-w-[44px] min-h-[44px] sm:min-w-[42px] sm:min-h-[42px] px-2.5 2xl:px-3 flex items-center justify-center gap-1.5 text-xs transition-colors cursor-pointer whitespace-nowrap ${
+            className={`relative min-w-[44px] min-h-[44px] sm:min-w-[42px] sm:min-h-[42px] px-2.5 2xl:px-3 hidden sm:flex items-center justify-center gap-1.5 text-xs transition-colors cursor-pointer whitespace-nowrap ${
               autoPlayEnabled
                 ? 'bg-[#203c2c] text-[#eef9f1]'
                 : 'text-[#d8d3c5] hover:bg-[#222825] hover:text-[#f4eee0]'
@@ -403,6 +488,52 @@ export const GameHud: React.FC<GameHudProps> = ({
             )}
           </button>
 
+          {onTriggerPulse && (
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="hud-pulse-btn"
+              disabled={Boolean(pulseStatus && pulseStatus.cooldownRemaining > 0.1)}
+              aria-label={language === 'en' ? 'Forensic Pulse (T)' : '3D 鑑識脈衝掃描 (T)'}
+              title={language === 'en' ? 'Forensic Sonar Pulse (T)' : '啟動 3D 鑑識脈衝掃描 (T)'}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onTriggerPulse();
+              }}
+              className={`relative min-w-[44px] min-h-[44px] sm:min-w-[42px] sm:min-h-[42px] px-2 flex items-center justify-center transition-colors ${
+                pulseStatus && pulseStatus.cooldownRemaining > 0.1
+                  ? 'text-[#7e7a6f] cursor-not-allowed'
+                  : 'text-[#e5be70] hover:bg-[#222825] hover:text-[#faf0d4] cursor-pointer'
+              }`}
+            >
+              <PulseIcon className={`w-4 h-4 ${pulseStatus?.active ? 'animate-pulse' : ''}`} />
+              <span className="hidden lg:inline font-mono-tabular text-[9px] text-[#a59d8b] absolute bottom-0.5 right-1 leading-none">
+                {pulseStatus && pulseStatus.cooldownRemaining > 0.1
+                  ? `${Math.ceil(pulseStatus.cooldownRemaining)}`
+                  : 'T'}
+              </span>
+            </button>
+          )}
+
+          {onOpenCommandPalette && (
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="hud-command-btn"
+              aria-label={language === 'en' ? 'Command Palette (Tab)' : '開啟快速指令面板 (Tab)'}
+              title={language === 'en' ? 'Quick Command Palette (Tab)' : '快速指令面板 (Tab)'}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onOpenCommandPalette();
+              }}
+              className="relative min-w-[44px] min-h-[44px] sm:min-w-[42px] sm:min-h-[42px] px-2 flex items-center justify-center text-[#d8d3c5] hover:bg-[#222825] hover:text-[#f4eee0] transition-colors cursor-pointer"
+            >
+              <CommandIcon className="w-4 h-4 text-[#c8ba9a]" />
+            </button>
+          )}
+
           <button
             type="button"
             tabIndex={-1}
@@ -414,7 +545,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               e.currentTarget.blur();
               onRequestHint();
             }}
-            className={`relative min-w-[44px] min-h-[44px] sm:min-w-[42px] sm:min-h-[42px] px-2.5 2xl:px-3 flex items-center justify-center gap-1.5 text-xs transition-colors cursor-pointer whitespace-nowrap ${
+            className={`relative min-w-[44px] min-h-[44px] sm:min-w-[42px] sm:min-h-[42px] px-2.5 2xl:px-3 hidden sm:flex items-center justify-center gap-1.5 text-xs transition-colors cursor-pointer whitespace-nowrap ${
               activeHint
                 ? 'bg-[#543f23] text-[#fbf1d9]'
                 : 'text-[#d8d3c5] hover:bg-[#222825] hover:text-[#f4eee0]'
@@ -438,7 +569,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               e.currentTarget.blur();
               onOpenChapterSelect(roomSpec.levelId);
             }}
-            className="relative min-w-[44px] min-h-[44px] sm:min-w-[42px] sm:min-h-[42px] px-2.5 2xl:px-3 flex items-center justify-center gap-1.5 hover:bg-[#222825] text-[#e0dad0] text-xs cursor-pointer transition-colors whitespace-nowrap"
+            className="relative min-w-[44px] min-h-[44px] sm:min-w-[42px] sm:min-h-[42px] px-2.5 2xl:px-3 hidden sm:flex items-center justify-center gap-1.5 hover:bg-[#222825] text-[#e0dad0] text-xs cursor-pointer transition-colors whitespace-nowrap"
           >
             <ChaptersIcon className="w-4 h-4 text-[#dfb466]" />
             <span className="hidden lg:inline">{t('title.chapterSelectBtn')}</span>
@@ -587,11 +718,27 @@ export const GameHud: React.FC<GameHudProps> = ({
       <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none flex flex-col items-center">
         <svg
           viewBox="0 0 32 32"
+          data-high-contrast={settings.highContrastReticle ? 'true' : 'false'}
           className={`transition-transform duration-150 ${
             hoverTarget ? 'w-8 h-8 scale-100' : 'w-6 h-6 scale-95'
+          } ${
+            settings.highContrastReticle
+              ? 'drop-shadow-[0_0_4px_rgba(0,0,0,0.98)] drop-shadow-[0_0_8px_rgba(92,225,255,0.85)]'
+              : ''
           }`}
           aria-hidden="true"
         >
+          {settings.highContrastReticle && (
+            <circle
+              cx="16"
+              cy="16"
+              r={hoverTarget ? '11.5' : '8.5'}
+              fill="none"
+              stroke="#5ce1ff"
+              strokeWidth="1.35"
+              strokeDasharray={hoverTarget ? undefined : '2.5 2.5'}
+            />
+          )}
           {hoverTarget ? (
             <>
               {/* Expanded Brass Targeting Aperture Brackets */}
@@ -607,9 +754,19 @@ export const GameHud: React.FC<GameHudProps> = ({
               />
               <circle cx="16" cy="16" r="1.2" fill="#fff2cc" />
             </>
+          ) : settings.crosshairStyle === 'minimal' ? (
+            <circle cx="16" cy="16" r="1.75" fill="rgba(242,236,220,0.9)" />
+          ) : settings.crosshairStyle === 'precision' ? (
+            <>
+              <line x1="16" y1="6" x2="16" y2="13" stroke="rgba(234,193,116,0.75)" strokeWidth="1" />
+              <line x1="16" y1="19" x2="16" y2="26" stroke="rgba(234,193,116,0.75)" strokeWidth="1" />
+              <line x1="6" y1="16" x2="13" y2="16" stroke="rgba(234,193,116,0.75)" strokeWidth="1" />
+              <line x1="19" y1="16" x2="26" y2="16" stroke="rgba(234,193,116,0.75)" strokeWidth="1" />
+              <circle cx="16" cy="16" r="1.1" fill="#f5d996" />
+            </>
           ) : (
             <>
-              {/* Calm Minimal 4-Tick Optical Sight */}
+              {/* Calm Archival 4-Tick Optical Sight */}
               <line x1="16" y1="7.5" x2="16" y2="11" stroke="rgba(232,226,212,0.58)" strokeWidth="1.15" />
               <line x1="16" y1="21" x2="16" y2="24.5" stroke="rgba(232,226,212,0.58)" strokeWidth="1.15" />
               <line x1="7.5" y1="16" x2="11" y2="16" stroke="rgba(232,226,212,0.58)" strokeWidth="1.15" />
@@ -633,6 +790,11 @@ export const GameHud: React.FC<GameHudProps> = ({
                     : t('hud.crosshairInteractDesktop')}
               </span>
               <span className="font-medium tracking-wide">{localizeText(hoverTarget.label)}</span>
+              {Number.isFinite(hoverTarget.distance) && hoverTarget.distance > 0 && (
+                <span className="font-mono-tabular text-[10px] text-[#b9ae95]">
+                  {hoverTarget.distance.toFixed(1)}m
+                </span>
+              )}
             </div>
             {hoverTarget.kind === 'dual' && !isMobileMode && (
               <div className="px-2.5 py-0.5 archival-plate text-[10px] text-[#cfc9ba] whitespace-nowrap flex items-center gap-1.5">
@@ -711,6 +873,47 @@ export const GameHud: React.FC<GameHudProps> = ({
           onInspectCenter={onInspectCenter}
           onLeaveCloset={onLeaveCloset}
         />
+      )}
+
+      {/* DYNAMIC ZERO-CLUTTER POSTURE & STAMINA MICRO-STRIP (Only visible while crouching, zooming, or sprinting) */}
+      {((posture && (posture.crouching || posture.zooming || posture.stamina < 0.98)) || uvModeActive) && (
+        <div
+          data-testid="hud-posture-strip"
+          className={`fixed left-3 sm:left-5 flex items-center gap-2 pointer-events-none transition-all duration-150 ${
+            dockCollapsed ? 'bottom-12' : 'bottom-[132px]'
+          }`}
+        >
+          {uvModeActive && (
+            <span className="text-[#c8a8ff] tracking-wider font-semibold">
+              {language === 'en' ? 'UV 365nm' : '紫外燈 365nm'}
+            </span>
+          )}
+          {posture?.crouching && (
+            <span className="archival-plate px-2 py-0.5 font-mono-tabular text-[10px] tracking-wider text-[#e5be70]">
+              {language === 'en' ? 'CROUCH' : language === 'ja' ? 'しゃがみ' : '蹲伏'}
+            </span>
+          )}
+          {posture?.zooming && (
+            <span className="archival-plate px-2 py-0.5 font-mono-tabular text-[10px] tracking-wider text-[#9cc6e0]">
+              {language === 'en' ? 'FOCUS' : language === 'ja' ? 'ズーム' : '聚焦'}
+            </span>
+          )}
+          {posture && posture.stamina < 0.98 && (
+            <div className="archival-plate px-2 py-1 flex items-center gap-1.5">
+              <span className="font-mono-tabular text-[9px] text-[#b5afa0]">
+                {language === 'en' ? 'STM' : '體力'}
+              </span>
+              <div className="w-20 h-1.5 bg-[#1a201d] overflow-hidden">
+                <div
+                  className={`h-full origin-left transition-transform duration-75 ${
+                    posture.exhausted ? 'bg-[#cf5242]' : 'bg-[#d9b265]'
+                  }`}
+                  style={{ transform: `scaleX(${Math.max(0, Math.min(1, posture.stamina))})` }}
+                />
+              </div>
+            </div>
+          )}
+        </div>
       )}
 
       {/* COLLAPSIBLE BOTTOM EQUIPMENT TRAY & SECTOR SWITCHBOARD DOCK */}
@@ -839,23 +1042,37 @@ export const GameHud: React.FC<GameHudProps> = ({
 
             {/* Combine Action + Engraved Chapter Sector Switchboard (Desktop) */}
             <div className="flex items-center gap-2 shrink-0">
-              {state.selectedItem && ITEM_META[state.selectedItem].combinableWith && (
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    setCombineMode((v) => !v);
-                  }}
-                  className={`min-h-[42px] px-3 text-xs cursor-pointer whitespace-nowrap ${
-                    combineMode
-                      ? 'archival-cta text-[#fff7eb]'
-                      : 'archival-btn-brass text-[#f7ebd2]'
-                  }`}
-                >
-                  {combineMode ? t('hud.combineActive') : t('hud.combineBtn')}
-                </button>
-              )}
+              {state.selectedItem && ITEM_META[state.selectedItem].combinableWith && (() => {
+                const partners = ITEM_META[state.selectedItem].combinableWith ?? [];
+                const partner = partners.find((p) => state.inventory.includes(p));
+                const hasPartner = Boolean(partner);
+                return (
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      if (partner && state.selectedItem) {
+                        onCombineItems(state.selectedItem, partner);
+                        setCombineMode(false);
+                      } else {
+                        setCombineMode((v) => !v);
+                      }
+                    }}
+                    className={`min-h-[42px] px-3 text-xs cursor-pointer whitespace-nowrap ${
+                      hasPartner || combineMode
+                        ? 'archival-cta text-[#fff7eb]'
+                        : 'archival-btn-brass text-[#f7ebd2]'
+                    }`}
+                  >
+                    {partner
+                      ? `${t('hud.combineBtn')} (${itemText(partner).name})`
+                      : combineMode
+                        ? t('hud.combineActive')
+                        : t('hud.combineBtn')}
+                  </button>
+                );
+              })()}
 
               {/* Current chapter room switchboard */}
               <div className="hidden lg:flex items-center gap-1 border-l border-[#3a403c] pl-2.5">

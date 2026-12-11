@@ -194,7 +194,7 @@ export type ActiveModal =
   | { type: 'campaign_clue'; clueId: string }
   | { type: 'keypad'; target: 'key_locker' | 'gate_keypad' }
   | { type: 'campaign_keypad'; roomId: RoomId; title: string; hint: string; expectedCode: string }
-  | { type: 'notebook'; tab?: 'map' | 'clues' | 'collectibles' }
+  | { type: 'notebook'; tab?: 'map' | 'clues' | 'collectibles' | 'audit' | 'deduction' | 'timeline' | 'matrix' | 'notes' | 'achievements' }
   | { type: 'chapters'; initialLevel?: LevelId };
 
 export interface GameState {
@@ -293,7 +293,11 @@ export type SoundEffect =
   | 'relic_place'
   | 'archive_chime'
   | 'door_heavy'
-  | 'fail_thud';
+  | 'fail_thud'
+  | 'forensic_pulse'
+  | 'shutter'
+  | 'achievement_unlock'
+  | 'uv_switch';
 
 export interface InteractionFeedback {
   state: GameState;

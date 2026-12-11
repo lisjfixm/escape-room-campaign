@@ -1,0 +1,144 @@
+================================================================================
+ESCAPE ROOM CAMPAIGN — v1.4.0 DIRECTOR'S CUT SUPER AUTONOMOUS UPGRADE ROADMAP
+10 MAJOR TASKS × 12 SUBTASKS = 120 CONCRETE ENGINEERING SUBTASKS
+================================================================================
+
+[MAJOR TASK 01] Deep Codebase Audit & Subtle Bug Fixes
+  01.01 Fix Three.js Material warning in v10ModelCraft.ts (omit undefined `map` key when headless canvas is absent)
+  01.02 Audit InspectModal tab bar scrolling & responsive spacing across 8 notebook tabs (desktop & mobile)
+  01.03 Audit Field Notes input focus isolation so typing in Scratchpad never triggers game WASD/hotkey listeners
+  01.04 Audit CommandPalette search filter for v1.4.0 commands (Timeline, Scratchpad, 26-Model Gallery)
+  01.05 Audit StatusModal save export filename & JSON schema compatibility for v1.4.0
+  01.06 Audit TitleOverlay default totalAchievements (60 -> 72) & v1.4.0 Director's Cut badge
+  01.07 Audit PhotoModeOverlay PNG download filename & watermark stamp (`v1.4.0`)
+  01.08 Audit ModelGalleryModal WebGL cleanup & zero-leak switching across all 26 models
+  01.09 Audit zero-emoji compliance across all src/ files (pure inline vector SVG icons only)
+  01.10 Audit HUD viewport clearance ensuring >90% central 3D canvas remains unobstructed
+  01.11 Audit package.json, index.html, README.md version strings (`1.4.0`)
+  01.12 Audit localStorage error handling & sanitization across bookmarks, splits, and field notes
+
+[MAJOR TASK 02] Procedural PBR Material Library Expansion (v1.4.0)
+  02.01 Create procedural `copperVerdi` PBR material (aged verdigris oxidized copper patina)
+  02.02 Create procedural `slateTile` PBR material (dark matte architectural slate with micro-cleavage)
+  02.03 Create procedural `mahoganyLacquer` PBR material (deep polished 1984 archival mahogany)
+  02.04 Create procedural `crimsonBakelite` PBR material (glossy vintage industrial crimson-brown Bakelite)
+  02.05 Add all 4 materials to MaterialLibrary interface & createMaterialLibrary()
+  02.06 Register all new textures and materials in disposal tracker for clean WebGL teardown
+  02.07 Tune roughness & metalness for Three.js ACESFilmic tone mapping under warm & 365nm UV light
+  02.08 Verify tuple destructuring `[c, ctx] = makeCanvas(256, 256)` across all new materials
+  02.09 Verify deterministic PRNG seeds for reproducible procedural texture output
+  02.10 Verify zero NaN or missing UV attributes on generated textures
+  02.11 Verify smooth visual contrast alongside existing v1.2/v1.3 PBR materials
+  02.12 Verify clean headless Node test mocking compatibility
+
+[MAJOR TASK 03] Six New Articulated & Real-Time Animated 3D Hero Models (v11ModelCraft.ts)
+  03.01 Implement v11ModelCraft.ts foundation with 100% UV2 auto-assignment (`ensureLightmapUV2`)
+  03.02 Build L1 Prison Alarm Bell (crimsonBakelite housing, copperVerdi dome, oscillating brass striker clapper)
+  03.03 Build L2 Sewer Dual-Cylinder Piston Pump (twin cylinders, reciprocating nickel pistons, spinning flywheel)
+  03.04 Build L3 Ghost Town Gas Lamp Post (fluted cast-iron pillar, scroll bracket, flickering amber flame lantern, signs)
+  03.05 Build L4 Precinct 1984 Mechanical Typewriter (mahogany/Bakelite body, stepped keybank, sliding platen carriage, dossier sheet)
+  03.06 Build L5 Freight Train Triple Boiler Gauge Cluster (copper manifold, 3 oscillating gauge needles, frostedQuartz domes, whistle)
+  03.07 Build L6/Archive Brass Microfilm Reader (mahogany cabinet, dual rotating spools, glowing frostedQuartz projection screen)
+  03.08 Implement per-frame animation tick `updateV11AnimatedProps(animators, elapsedSec, reducedMotion)`
+  03.09 Implement safe non-blocking room placement via `applyV11ModelCraftToRoom()` across all 7 chapter themes
+  03.10 Hook `applyV11ModelCraftToRoom()` into `v7RoomEnricher.ts` so every chapter showcases v11 hero craft
+  03.11 Ensure all 6 models expose clean direct children for Exploded View & X-Ray inspection
+  03.12 Write unit test suite `src/game/v11ModelCraft.test.ts` verifying 100% UV2, finite geometry & animation ticks
+
+[MAJOR TASK 04] Interactive 1984 Case Chronology Timeline (CaseTimelineView.tsx)
+  04.01 Design 8-event 1984 chronological conspiracy dataset spanning March–November 1984 across all 7 chapters
+  04.02 Create `src/components/CaseTimelineView.tsx` with pure inline vector SVG archival timeline axis
+  04.03 Dynamically unlock/unredact timeline entries as player visits chapters & collects hidden relics
+  04.04 Display redacted `[SEALED RECORD]` archival bars for undiscovered chapters with clear unlock hint
+  04.05 Render interactive chapter jump buttons on unlocked timeline entries
+  04.06 Display live reconstruction percentage bar (0% → 100%) at top of Timeline view
+  04.07 Integrate Timeline as a dedicated tab inside `InspectModal.tsx` ("1984 時間軸 / Timeline")
+  04.08 Add full 4-language localization (zh-Hant, zh-Hans, en, ja) for all 8 historical records
+  04.09 Wire `onVisitTimeline` callback into achievement telemetry (`timelineVisits`)
+  04.10 Add Command Palette shortcut to open 1984 Case Timeline directly
+  04.11 Ensure responsive layout & smooth scrolling on both desktop and mobile viewports
+  04.12 Verify zero emojis across all timeline components
+
+[MAJOR TASK 05] Persistent Detective Field Scratchpad (fieldNotes.ts)
+  05.01 Create `src/game/fieldNotes.ts` with safe localStorage persistence & sanitization (`MAX_FIELD_NOTES = 20`)
+  05.02 Support creating, timestamping (room name + elapsed time), and deleting individual player deduction notes
+  05.03 Support quick-inserting current room name & compass bearing tag into a new note
+  05.04 Integrate Detective Scratchpad section cleanly inside Notebook Clues / Timeline workflow (dedicated tab or panel)
+  05.05 Ensure typing inside Scratchpad input/textarea completely isolates global WASD/hotkey listeners
+  05.06 Add one-click "Copy All Notes" & "Clear All" controls with clean archival styling
+  05.07 Add pure SVG `TimelineIcon`, `NotePadIcon`, `BlueprintIcon` to `src/components/Icons.tsx`
+  05.08 Wire `notesCreated` into achievement telemetry
+  05.09 Localize all Scratchpad controls & placeholders across 4 languages
+  05.10 Add Command Palette command to open Detective Field Scratchpad
+  05.11 Handle empty/corrupted localStorage payloads gracefully
+  05.12 Write unit test suite `src/game/fieldNotes.test.ts`
+
+[MAJOR TASK 06] 3D Model Craft Gallery v1.4.0 (26 Models, Blueprint Grid & Engineering Specs)
+  06.01 Expand `ModelGalleryModal.tsx` catalog from 20 → 26 interactive 3D models (adding all 6 v1.4.0 models)
+  06.02 Expand category filter pills to 5 options (`All / v1.4 / v1.3 / v1.2 / v1.1`)
+  06.03 Add Blueprint Technical Grid Backdrop toggle (`BlueprintIcon`) rendering an archival drafting grid behind the turntable
+  06.04 Add compact Model Engineering Specs badge (era, mechanism type, animated status) overlay in gallery viewport
+  06.05 Set default featured model to `microfilm` (L6/Archive Brass Microfilm Reader) to showcase v1.4.0 immediately
+  06.06 Preserve Exploded View, X-Ray Ghost Mode, Wireframe, PNG Snapshot & Reset View across all 26 models
+  06.07 Wire `onToggleBlueprint` callback for v1.4.0 gallery achievement
+  06.08 Update gallery title & copy to `v1.4.0 (26 Models)` across all 4 languages
+  06.09 Ensure `v1.4.0` PNG snapshot downloads use `escape-room-v1.4.0-model-<id>.png`
+  06.10 Verify arrow-key stepping cycles smoothly across filtered categories
+  06.11 Verify clean disposal of all geometries/materials when switching across all 26 models
+  06.12 Verify 0 WebGL warnings or runtime errors in Headless Chromium
+
+[MAJOR TASK 07] Visual Comfort & Accessibility Refinements (StatusModal & GameHud)
+  07.01 Add `highContrastReticle` boolean option to `UserSettings` in `src/game/settings.ts`
+  07.02 Sanitize `highContrastReticle` cleanly in `sanitizeUserSettings()`
+  07.03 Add High-Contrast Reticle toggle in `StatusModal.tsx` (Pause/Settings)
+  07.04 Apply high-contrast golden-white glow outline to crosshair in `GameHud.tsx` when enabled
+  07.05 Update `StatusModal.tsx` save export filename to `escape-room-campaign-v1.4.0-save.json`
+  07.06 Ensure `StatusModal.tsx` layout remains crisp, scannable, and zero-emoji
+  07.07 Verify `GameHud.tsx` keeps >90% central 3D viewport clear on both desktop and mobile
+  07.08 Verify high-contrast reticle respects reduced motion preference
+  07.09 Localize new accessibility setting label across all 4 languages
+  07.10 Verify `settings.test.ts` / `i18n.test.ts` pass with new setting field
+  07.11 Wire new setting cleanly through `App.tsx` to `GameHud.tsx`
+  07.12 Confirm instant visual feedback when toggling High-Contrast Reticle
+
+[MAJOR TASK 08] 72-Medal Achievements Expansion & App Integration
+  08.01 Expand `src/game/achievements.ts` from 60 → 72 unique 4-language medals
+  08.02 Add 12 v1.4.0 medals (Case Timeline, Scratchpad Notes, Blueprint Mode, 26-Model Master, High-Contrast Explorer, etc.)
+  08.03 Extend `CampaignRuntimeStats` & `loadRuntimeStats()` with `timelineVisits`, `notesCreated`, `blueprintUses`
+  08.04 Update `TitleOverlay.tsx` default `totalAchievements = 72` and badge `v1.4.0 · DIRECTOR'S CUT`
+  08.05 Update `CommandPalette.tsx` with 1984 Case Timeline & Field Scratchpad actions (`v1.4.0`, `26 Models`)
+  08.06 Wire `fieldNotes`, `onAddFieldNote`, `onDeleteFieldNote`, `onVisitTimeline` in `App.tsx`
+  08.07 Wire `onToggleBlueprint` on `ModelGalleryModal` in `App.tsx`
+  08.08 Update `handleCapturePhoto` filename & watermark to `v1.4.0`
+  08.09 Update `package.json`, `index.html`, `README.md` to version `1.4.0`
+  08.10 Verify all 72 achievements localize cleanly across zh-Hant, zh-Hans, en, ja
+  08.11 Update `src/game/achievements.test.ts` to assert 72 unique medals & v1.4.0 unlock paths
+  08.12 Verify zero unused imports or TypeScript warnings
+
+[MAJOR TASK 09] Automated Quality Assurance & Regression Suite
+  09.01 Run `npm run lint` (`tsc --noEmit`) and achieve 0 errors
+  09.02 Run full `npm run test` suite (`>= 136` tests) and achieve 100% pass rate
+  09.03 Verify zero `THREE.Material: parameter 'map' has value of undefined` warnings in test output
+  09.04 Run strict zero-emoji regex audit across entire `src/` directory (0 hits)
+  09.05 Run production `npm run build` (`dist/`) and inspect chunk sizes
+  09.06 Build standalone self-contained single-file HTML (`escape-room-campaign-v1.4.0.html`) with Tailwind plugin
+  09.07 Assert zero external `./assets/` references remain in single-file HTML
+  09.08 Delete temporary build config & `dist-singlefile` directory
+  09.09 Run `check_web_app.py` static verification on `escape-room-campaign-v1.4.0.html` (OK: no issues found)
+  09.10 Verify file sizes and integrity of both single-file HTML and repo `dist/`
+  09.11 Verify all 10 major tasks in `ROADMAP_v1.4.0.txt` are fully satisfied
+  09.12 Verify clean git/working directory hygiene before packaging
+
+[MAJOR TASK 10] Headless Chromium E2E Verification, Visual Inspection & Delivery
+  10.01 Verify Title screen (`v1.4.0`, `勳章 0/72`) in Headless Chromium
+  10.02 Verify 3D Model Craft Gallery (`26` models, `v1.4` filter, `微縮膠片閱讀機`, Blueprint Grid + X-Ray + Exploded)
+  10.03 Verify Gameplay 3D view (`L1 單人牢房`, `U` UV 365nm, `F4` Split Timer, uncluttered viewport)
+  10.04 Verify Notebook `1984 時間軸 (Timeline)` tab & unlocked chronology entries
+  10.05 Verify Notebook `調查便箋 (Scratchpad)` creating & persisting a custom player note without leaking WASD keys
+  10.06 Verify Notebook `成就 (72 medals)` tab
+  10.07 Verify Pause/Settings High-Contrast Reticle toggle & Field Radio
+  10.08 Verify Mobile `390×844` HUD clean layout with zero overlaps
+  10.09 Assert 0 JS/runtime console errors across all desktop & mobile flows
+  10.10 Visually inspect key screenshots via `view_file`
+  10.11 Package complete upgraded repository + `dist/` + `ROADMAP_v1.4.0.txt` into `escape-room-campaign-v1.4.0-src.zip`
+  10.12 Update `task.md` & memory, deliver Canvas HTML + source ZIP via `google:show_file`

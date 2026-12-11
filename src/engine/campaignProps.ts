@@ -24,6 +24,36 @@ export function createValveWheelRig(mats: MaterialLibrary): AnimatedValveRig {
   flange.position.z = 0.02;
   group.add(flange);
 
+  // 6-bolt cast-iron flange collar
+  for (let b = 0; b < 6; b++) {
+    const ang = (b * Math.PI * 2) / 6;
+    const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.055, 6), mats.agedBrass);
+    bolt.rotation.x = Math.PI / 2;
+    bolt.position.set(Math.cos(ang) * 0.088, Math.sin(ang) * 0.088, 0.028);
+    group.add(bolt);
+  }
+  const packingNut = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.036, 6), mats.brushedSteel);
+  packingNut.rotation.x = Math.PI / 2;
+  packingNut.position.z = 0.052;
+  group.add(packingNut);
+
+  // Side-mounted brass pressure gauge with cream dial & red needle
+  const gaugeStem = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.09, 8), mats.agedCopper);
+  gaugeStem.position.set(0.08, 0.11, 0.06);
+  gaugeStem.rotation.z = -0.35;
+  group.add(gaugeStem);
+  const gaugeBezel = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.028, 16), mats.agedBrass);
+  gaugeBezel.rotation.x = Math.PI / 2;
+  gaugeBezel.position.set(0.105, 0.165, 0.06);
+  group.add(gaugeBezel);
+  const gaugeDial = new THREE.Mesh(new THREE.CircleGeometry(0.04, 14), mats.enamelCream);
+  gaugeDial.position.set(0.105, 0.165, 0.076);
+  group.add(gaugeDial);
+  const gaugeNeedle = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.032, 0.004), mats.redIron);
+  gaugeNeedle.position.set(0.105, 0.165, 0.079);
+  gaugeNeedle.rotation.z = -0.55;
+  group.add(gaugeNeedle);
+
   const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.028, 0.16, 10), mats.agedBrass);
   stem.rotation.x = Math.PI / 2;
   stem.position.z = 0.09;
@@ -85,6 +115,24 @@ export function createBreakerBoxRig(
     roughness: 0.25,
   });
   extraMats.push(ledMat);
+  // Heavy left-edge hinge barrels & brass LED bezel
+  for (const hy of [-0.14, 0.14]) {
+    const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.055, 8), mats.brushedSteel);
+    hinge.position.set(-0.165, hy, 0.155);
+    group.add(hinge);
+  }
+  // Top ceramic porcelain insulators & conduit riser
+  for (const ix of [-0.08, 0.08]) {
+    const insulator = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.024, 0.06, 10), mats.agedPorcelain);
+    insulator.position.set(ix, 0.27, 0.08);
+    group.add(insulator);
+  }
+  const warningStrip = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.036, 0.008), mats.safetyYellow);
+  warningStrip.position.set(0, -0.14, 0.178);
+  group.add(warningStrip);
+  const ledBezel = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.006, 8, 16), mats.agedBrass);
+  ledBezel.position.set(0.09, 0.14, 0.176);
+  group.add(ledBezel);
   const led = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), ledMat);
   led.position.set(0.09, 0.14, 0.18);
   group.add(led);
@@ -246,6 +294,20 @@ export function createCollectiblePedestalRig(
   brassRing.rotation.x = Math.PI / 2;
   brassRing.position.y = 0.91;
   group.add(brassRing);
+  // Chamfered brass plinth moldings & decorative corner studs
+  const midRing = new THREE.Mesh(new THREE.TorusGeometry(0.185, 0.014, 8, 20), mats.archiveGold);
+  midRing.rotation.x = Math.PI / 2;
+  midRing.position.y = 0.16;
+  group.add(midRing);
+  const upperCollar = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.012, 8, 20), mats.agedCopper);
+  upperCollar.rotation.x = Math.PI / 2;
+  upperCollar.position.y = 0.86;
+  group.add(upperCollar);
+  const astrolabeRing = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.006, 8, 28), mats.archiveGold);
+  astrolabeRing.position.y = 1.18;
+  astrolabeRing.rotation.x = Math.PI * 0.34;
+  astrolabeRing.rotation.y = Math.PI * 0.18;
+  group.add(astrolabeRing);
   const velvetTop = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.07, 16), mats.archiveVelvet);
   velvetTop.position.y = 0.94;
   group.add(velvetTop);

@@ -337,6 +337,13 @@ test('settings: sanitizeUserSettings preserves valid bounds and rejects malforme
     language: 'ja',
     autoPlaySpeed: 4,
     autoPlayCollectRelics: false,
+    fov: 64,
+    headBobEnabled: true,
+    crosshairStyle: 'archival',
+    difficulty: 'standard',
+    visualFilter: 'standard',
+    highContrastReticle: false,
+    acousticProfile: 'balanced',
   });
 
   const clamped = sanitizeUserSettings({

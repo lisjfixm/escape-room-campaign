@@ -1,0 +1,145 @@
+================================================================================
+廢棄監獄：七章四十七房逃脫戰役 (Escape Room Campaign)
+v1.1.0 -> v1.2.0 自主深度升級作戰藍圖（10 大任務 × 12 小任務 = 120 項）
+================================================================================
+
+[MAJOR TASK 01] 全面細微 Bug 徹查與輸入隔離修復（12 項）
+  01.01 修復 CommandPalette / ModelGallery / PhotoMode 開啟時 PrisonEngine 仍接收 WASD/C/E/V 鍵盤移動與互動的細微 Bug
+  01.02 修復 CommandPalette 搜尋框輸入字母（F/T/P/M/J/G/H/I/1-9）誤觸 App.tsx 全域快捷鍵的 Bug
+  01.03 修復數字鍵 1-9 在 L2-L6 與隱藏檔案室無法選取 campaignInventory 道具的跨章節缺陷
+  01.04 修復開啟外部覆蓋視窗時滑鼠右鍵變焦、滾輪與拖曳旋轉仍穿透至 3D 畫布的問題
+  01.05 修復退出攝影模式（Photo Mode）時未還原使用者自訂 FOV 而重置為預設值的問題
+  01.06 修復進入攝影模式或外部彈窗時殘留按鍵狀態（keys/zoom）未清除的問題
+  01.07 統一校準 TitleOverlay、CommandPalette、GameHud 與 App.tsx 全部快捷鍵標示（I 提示、H 收合、M 靜音、U 紫外燈、P 拍照、Tab 指令）
+  01.08 補強 localStorage 讀寫容量上限與隱私模式例外防護（settings / save / achievements / bookmarks）
+  01.09 確保 v1.2.0 新增所有 3D 幾何、材質與動畫參照在房間卸載與引擎銷毀時完整 dispose
+  01.10 修正 ModelGalleryModal 視窗縮放與切分頁時的 WebGL 渲染器尺寸與像素比同步
+  01.11 修正跨章節傳送或讀取存檔時紫外燈模式與手持手電筒視覺狀態的同步一致性
+  01.12 升級 package.json、index.html、TitleOverlay、ModelGalleryModal 與 README.md 至 v1.2.0
+
+[MAJOR TASK 02] 程序化 PBR 材質庫擴充與 3D 著色質感提升（12 項）
+  02.01 於 materials.ts 新增 patinaBronze（銅綠古青銅）程序化 PBR 材質與雙層粗糙度紋理
+  02.02 於 materials.ts 新增 agedOak（百年深色橡木）年輪木紋程序化 PBR 材質
+  02.03 於 materials.ts 新增 oxidizedZinc（氧化鍍鋅鐵皮）微斑駁工業金屬材質
+  02.04 於 materials.ts 新增 amberGlass（琥珀透光毛玻璃）高光澤半透明材質
+  02.05 將全部 4 組新材質納入 MaterialLibrary 統一 dispose() 資源追蹤清單
+  02.06 強化手持手電筒視角模型支援 365nm 紫外燈（UV）紫藍發光鏡片與光暈色溫切換
+  02.07 強化手持手電筒開關推鈕動畫（開/關/UV 三段位移反饋）
+  02.08 優化 3D 空間鑑識脈衝環著色與雙層同心波紋視覺層次
+  02.09 為 v9 全部 3D 模型導入自動化 ensureLightmapUV2 100% UV2 覆蓋驗證
+  02.10 為 v9 模型零件加入獨立語意命名以支援 3D 展廳爆炸分解檢視
+  02.11 優化高光與金屬度參數，確保在檔案館暖光、監獄冷月、審訊聚光三種光環境皆立體清晰
+  02.12 建立材質與新模型自動單元測試驗證零 NaN 頂點與完整材質釋放
+
+[MAJOR TASK 03] v9 高工藝動態 3D 英雄模型系統（src/engine/v9ModelCraft.ts）（12 項）
+  03.01 打造 L1 擺錘掛鐘（createPendulumWallClock）：雕刻橡木鐘殼、黃銅錶圈、指針與即時擺動鐘擺
+  03.02 打造 L2 旋轉排氣風機（createIndustrialExhaustFan）：鉚釘鋼罩、六葉即時旋轉葉輪、防護網格與接線盒
+  03.03 打造 L3 復古鑄鐵公用電話亭（createVintagePayphoneBox）：鑄鐵罩殼、黃銅撥號盤、聽筒掛鉤與投幣槽
+  03.04 打造 L4 審訊室盤式錄音機（createReelToReelRecorder）：拉絲鋁面板、雙盤即時對轉磁帶輪、VU 錶與磁頭橋
+  03.05 打造 L5 鐵路黃銅信號提燈（createRailwaySignalLantern）：通風煙囪頂蓋、防護鐵絲籠、提把與脈動琥珀玻璃燈芯
+  03.06 打造 L6/HIDDEN 天球黃銅儀（createCelestialArchiveGlobe）：車製三腳座、刻度子午環與自轉傾斜天球儀
+  03.07 設計統一 AnimatedCraftRig 介面（root + update(elapsed, dt) + dispose）
+  03.08 實作 applyV9ModelCraftToRoom 依 7 大章節主題與房間邊界自動配置 v9 動態英雄模型
+  03.09 整合至 v7RoomEnricher.ts，讓全戰役 47 座房間自動掛載並即時驅動動態模型動畫
+  03.10 確保所有 v9 模型嚴格避開門洞通道與玩家碰撞半徑，零穿模、零卡位
+  03.11 實作距離感知輕量更新，降低低階裝置與行動端 CPU 開銷
+  03.12 撰寫 v9ModelCraft.test.ts 驗證 6 款新模型幾何有效性、UV2 覆蓋率與動畫更新安全性
+
+[MAJOR TASK 04] 365nm 紫外鑑識手電筒系統與視覺氛圍濾鏡（12 項）
+  04.01 於 playerMechanics.ts 定義 FlashlightBeamMode（'warm' | 'uv'）與色溫／光照參數常數
+  04.02 於 PrisonEngine.ts 實作 setFlashlightMode('warm' | 'uv') 即時切換聚光燈顏色與強度
+  04.03 切換至 UV 模式時自動開啟手電筒（若原為關閉）並切換手持模型鏡片與光暈至紫羅蘭光
+  04.04 於 UV 模式下增強附近可互動物件之微弱螢光高亮反饋，提升暗角搜尋樂趣
+  04.05 綁定鍵盤快捷鍵 U 與快速指令面板項目即時切換暖光／365nm 紫外燈
+  04.06 於 audio.ts 新增 uv_switch 專屬機械撥動音效
+  04.07 於 settings.ts 新增 visualFilter（'standard' | 'noir' | 'phosphor' | 'sepia'）視覺濾鏡設定
+  04.08 於 App.tsx 主 3D 畫布容器套用零效能損耗之電影級色調濾鏡
+  04.09 於 StatusModal（暫停與設定）新增四段視覺濾鏡即時預覽切換器
+  04.10 於 GameHud.tsx 姿勢微條（僅在 UV 模式或特殊狀態時顯示）呈現極簡 UV 狀態徽章
+  04.11 於 settings sanitize 與單元測試加入 visualFilter 邊界驗證
+  04.12 驗證四種視覺濾鏡不影響 UI 文字對比度與可讀性
+
+[MAJOR TASK 05] 現場筆記書籤與跨章節探索效率強化（12 項）
+  05.01 建立 src/game/fieldBookmarks.ts：支援最多 6 筆現場書籤（房間、章節、羅盤方位、時間戳、備註）
+  05.02 實作 localStorage 持久化與損壞資料安全過濾機制
+  05.03 支援鍵盤快捷鍵 B 或快速指令面板一鍵標記當前位置現場書籤
+  05.04 整合至存檔匯出／匯入系統或獨立書籤清除機制
+  05.05 於 InspectModal（筆記與檔案）47 房審計分頁上方呈現精簡現場書籤列表
+  05.06 支援點擊書籤一鍵傳送回該房間（複用現有安全房間切換管線）
+  05.07 支援單筆刪除書籤與空狀態四語引導提示
+  05.08 標記書籤時播放紙張筆跡音效並顯示簡潔敘事提示
+  05.09 整合書籤計數至成就系統自動解鎖條件
+  05.10 撰寫 fieldBookmarks.test.ts 驗證新增、去重、上限裁剪、刪除與序列化
+  05.11 確保主畫面零常駐書籤視窗，完全維持畫面清爽不混亂
+  05.12 補齊繁中、簡中、英文、日文四語書籤介面文案
+
+[MAJOR TASK 06] 成就系統擴展（36 -> 48 枚）與分類篩選介面（12 項）
+  06.01 於 achievements.ts 擴展 12 枚 v1.2.0 全新成就勳章（總數達 48 枚）
+  06.02 新增工具與探索類成就：紫光鑑識師、現場記錄員、檔案收藏家、細看大師
+  06.03 新增模型與攝影類成就：工藝鑑賞家、犯罪現場攝影師、全房踏查者
+  06.04 新增挑戰與精通類成就：硬核求生者、無提示破關、極速越獄、全章節精通、雙結局見證者
+  06.05 擴展 AchievementEvalInput 支援 uvUses、bookmarkCount、galleryVisits、difficulty 等遙測欄位
+  06.06 為全部 48 枚成就補齊繁中、簡中、英文、日文四語標題與說明（零 Emoji）
+  06.07 於 InspectModal 成就分頁加入 6 組分類篩選按鈕（全部／探索／線索／工具／機關／精通）
+  06.08 於成就分頁顯示各分類進度百分比與未解鎖／已解鎖視覺階層
+  06.09 於 TitleOverlay 勳章按鈕即時顯示 X/48 動態進度
+  06.10 於 CommandPalette 頂部同步顯示 X/48 勳章與精通度
+  06.11 更新 achievements.test.ts 驗證 48 枚唯一 ID、四語完整度與新條件解鎖邏輯
+  06.12 確認解鎖彈出通知（AchievementToast）佇列去重且不遮擋中央準星
+
+[MAJOR TASK 07] 3D 精細模型展廳升級（8 -> 14 款＋爆炸視圖＋即時動畫）（12 項）
+  07.01 將 ModelGalleryModal.tsx 模型目錄由 8 款擴充至 14 款（納入全部 6 款 v9 動態英雄模型）
+  07.02 於展廳畫布即時驅動 v9 模型動畫（鐘擺擺動、風扇旋轉、錄音機雙盤轉動、天球儀自轉、提燈脈動）
+  07.03 新增「爆炸分解視圖（Exploded View）」開關，平滑將子網格自中心外擴以便鑑賞內部結構
+  07.04 新增「重設視角（Reset Camera）」按鈕一鍵還原最佳構圖距離與傾角
+  07.05 新增章節分類標籤徽章與即時頂點數／三角面數／子網格數三項遙測
+  07.06 修正展廳側欄清單在 14 款模型下的平滑捲動與鍵盤焦點高亮
+  07.07 升級展廳標題與說明至 v1.2.0 四語本地化文案
+  07.08 開啟展廳時紀錄 galleryVisits 次數並自動觸發對應成就評估
+  07.09 修正關閉展廳或切換模型時對爆炸動畫緩存與本地材質的徹底釋放
+  07.10 優化展廳在行動端與窄螢幕下的雙欄／上下堆疊響應式佈局
+  07.11 支援展廳內按鍵盤左右鍵快速切換上一個／下一個 3D 模型
+  07.12 確保展廳完全零 Emoji，全數採用純向量 SVG 圖示
+
+[MAJOR TASK 08] 清爽不混亂的 UI/UX 全面精雕與微互動（12 項）
+  08.01 主遊戲 HUD 嚴守 >90% 中央視野留白原則，所有新功能收斂於快速指令面板、筆記分頁與設定視窗
+  08.02 新增可選工程效能微條（F3 切換 FPS／Draw Calls／Triangles，預設關閉不干擾畫面）
+  08.03 強化快速指令面板（CommandPalette）：新增「切換 365nm 紫外燈 (U)」、「標記現場書籤 (B)」、「切換效能遙測 (F3)」並修正所有快捷鍵徽章
+  08.04 優化 CommandPalette 搜尋過濾同時支援中文、英文與快捷鍵字母檢索
+  08.05 強化攝影模式（PhotoModeOverlay）：新增四組濾鏡快速切換（標準／黑白／螢光／棕褐）與構圖三分線（Rule of Thirds）開關
+  08.06 強化 GameHud 底部道具欄：數字鍵 1-9 同時支援 L1 與 L2-L6/HIDDEN 跨章節道具，並於槽位顯示清晰鍵位微標
+  08.07 優化 TitleOverlay 頂部版本徽章至 v1.2.0 並修正底部快捷鍵提示文案
+  08.08 優化 StatusModal（暫停與設定）：分區整理「操作與難度」「畫面與濾鏡」「存檔與備份」避免選項雜亂
+  08.09 優化行動端 390px 頂部工具列間距與觸控熱區（全數 >= 44px）
+  08.10 新增純向量 SVG 圖示（UvLampIcon、BookmarkIcon、ExplodeIcon、GridOverlayIcon）至 Icons.tsx
+  08.11 全專案執行正規表示式零 Emoji 掃描，確保 0 筆違規字元
+  08.12 檢查所有彈窗焦點陷阱（Focus Trap）與 Escape 關閉優先級順序
+
+[MAJOR TASK 09] 完整單元測試與邊界條件回歸驗證（12 項）
+  09.01 撰寫 src/game/v9ModelCraft.test.ts 驗證全部 6 款動態 3D 模型幾何、UV2 與動畫
+  09.02 撰寫 src/game/fieldBookmarks.test.ts 驗證書籤 CRUD、上限與持久化安全
+  09.03 更新 src/game/achievements.test.ts 驗證 48 枚成就目錄、四語完整性與新解鎖條件
+  09.04 更新 src/game/i18n.test.ts 驗證 UserSettings 新增 visualFilter 欄位淨化邏輯
+  09.05 更新 src/game/playerMechanics.test.ts 驗證 FlashlightBeamMode 與預設調校常數
+  09.06 執行全套 TypeScript 嚴格型別檢查（npm run lint）確保 0 errors
+  09.07 執行全套自動化單元測試（npm run test）確保 100% 通過（目標 >= 125 項）
+  09.08 驗證全部 47 座房間跨章節連通性、碰撞安全出生點與自動遊玩通關規劃器零回歸
+  09.09 驗證全部 4 種語言（繁中／簡中／英文／日文）無缺漏鍵值與佔位符錯誤
+  09.10 驗證單檔封裝 HTML 無任何殘留相對路徑（./assets/）與未跳脫腳本標籤
+  09.11 執行 check_web_app.py 靜態品質腳本確保 OK: no issues found
+  09.12 執行全專案零 Emoji 靜態稽核確保 0 hits
+
+[MAJOR TASK 10] 生產建置、無頭瀏覽器端對端實測與雙交付封裝（12 項）
+  10.01 執行 Vite 8 標準生產建置（npm run build）確認所有 chunk 正常產出
+  10.02 執行無分塊單檔打包並封裝 escape-room-campaign-v1.2.0.html（供 Canvas 即時試玩）
+  10.03 於無頭 Chromium 驗證標題畫面 v1.2.0 徽章、48 枚勳章計數與 0 Console 錯誤
+  10.04 於無頭 Chromium 驗證 3D 模型展廳（14 款模型、切換 v9 動態模型、線框與爆炸視圖）
+  10.05 於無頭 Chromium 驗證進入 L1 3D 牢房、中央視野清爽度與動態 v9 模型渲染
+  10.06 於無頭 Chromium 驗證 U 鍵切換 365nm 紫外燈與 T 鍵鑑識脈衝掃描
+  10.07 於無頭 Chromium 驗證 B 鍵標記現場書籤、Tab 快速指令面板輸入搜尋不誤觸熱鍵
+  10.08 於無頭 Chromium 驗證筆記本 47 房審計（含書籤）與 48 枚成就分類篩選分頁
+  10.09 於無頭 Chromium 驗證攝影模式（P 鍵）構圖三分線、濾鏡切換與退出還原 FOV
+  10.10 於無頭 Chromium 驗證行動端（390×844）介面零重疊與虛擬搖桿操作
+  10.11 打包完整升級原始碼、dist 建置與 ROADMAP_v1.2.0.txt 為 escape-room-campaign-v1.2.0-src.zip
+  10.12 呈現 Canvas 獨立試玩版與原始碼壓縮檔，更新記憶與任務清單
+================================================================================

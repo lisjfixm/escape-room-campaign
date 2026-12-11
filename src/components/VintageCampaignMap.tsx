@@ -180,7 +180,7 @@ export const VintageCampaignMap: React.FC<VintageCampaignMapProps> = ({
     (e: React.PointerEvent<SVGSVGElement>) => {
       // Allow clicking interactive room nodes without initiating pan immediately
       const target = e.target as Element;
-      if (target.closest('[data-map-node="true"]')) return;
+      if (target instanceof Element && target.closest('[data-map-node="true"]')) return;
       dragRef.current = {
         active: true,
         moved: false,

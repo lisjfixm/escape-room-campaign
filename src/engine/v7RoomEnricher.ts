@@ -25,6 +25,11 @@ import {
   applyRoomDecalPlanes,
   ensureLightmapUV2,
 } from './modular3dKit';
+import { applyV8ModelCraftToRoom } from './v8ModelCraft';
+import { applyV9ModelCraftToRoom } from './v9ModelCraft';
+import { applyV10ModelCraftToRoom, updateV10AnimatedProps } from './v10ModelCraft';
+import { applyV11ModelCraftToRoom, updateV11AnimatedProps } from './v11ModelCraft';
+import { applyV12ModelCraftToRoom, updateV12AnimatedProps } from './v12ModelCraft';
 
 export interface V7EnrichRoomParams {
   roomId: RoomId;
@@ -429,6 +434,35 @@ export function enrichRoomWithV7Density(params: V7EnrichRoomParams): V7RoomEnric
     applyChapterStructuralTrimKit(group, bounds, roomId, spec.theme, mats);
   }
   applyRoomDecalPlanes(group, bounds, roomId, spec.theme, extraMats);
+  const v8Craft = applyV8ModelCraftToRoom({
+    roomId,
+    theme: spec.theme,
+    isOutdoor: Boolean(spec.isOutdoor),
+    isBespokeRoom: Boolean(isBespokeRoom),
+    bounds,
+    portalSides,
+    group,
+    mats,
+    extraMats,
+  });
+  const v9Craft = applyV9ModelCraftToRoom({
+    roomId,
+    theme: spec.theme,
+    isOutdoor: Boolean(spec.isOutdoor),
+    isBespokeRoom: Boolean(isBespokeRoom),
+    bounds,
+    portalSides,
+    group,
+    mats,
+  });
+  const roomW = Math.max(3.6, bounds.maxX - bounds.minX);
+  const roomD = Math.max(3.6, bounds.maxZ - bounds.minZ);
+  const roomH = 3.1;
+  const v10Animators = !spec.isOutdoor
+    ? applyV10ModelCraftToRoom(group, spec.theme, roomW, roomH, roomD, mats)
+    : [];
+  const v11Animators = applyV11ModelCraftToRoom(group, spec.theme, roomW, roomH, roomD, mats);
+  const v12Animators = applyV12ModelCraftToRoom(group, spec.theme, roomW, roomH, roomD, mats);
   ensureLightmapUV2(group);
 
   // ---------------------------------------------------------------------------
@@ -457,8 +491,19 @@ export function enrichRoomWithV7Density(params: V7EnrichRoomParams): V7RoomEnric
     }
   };
 
-  const update = (_dt: number, elapsed: number, state: GameState, playerPos: THREE.Vector3) => {
+  const update = (dt: number, elapsed: number, state: GameState, playerPos: THREE.Vector3) => {
     if (!cachedState) applyState(state);
+    v8Craft.update(dt, elapsed);
+    v9Craft.update(dt, elapsed);
+    if (v10Animators.length > 0) {
+      updateV10AnimatedProps(v10Animators, elapsed, false);
+    }
+    if (v11Animators.length > 0) {
+      updateV11AnimatedProps(v11Animators, elapsed, false);
+    }
+    if (v12Animators.length > 0) {
+      updateV12AnimatedProps(v12Animators, elapsed, false);
+    }
     // Gentle proximity shimmer only when player approaches within 2.5m of an unopened niche / pickup
     let closest = 99;
     for (const entry of nicheRigs) {
